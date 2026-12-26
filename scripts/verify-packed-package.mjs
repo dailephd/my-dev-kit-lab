@@ -48,6 +48,10 @@ const REQUIRED_TARBALL_PATHS = [
   "dist/scripts/run-final-demo.js",
   "dist/src/runtime/labExecutionContext.js",
   "dist/src/runtime/packageRoot.js",
+  "dist/src/audits/core/auditCoverage.js",
+  "dist/src/audits/core/kitFacts03Consumer.js",
+  "dist/src/audits/core/kitFacts03Structure.js",
+  "dist/src/audits/core/kitFacts03Wire.js",
   "dist/src/runtime/packageResource.js",
   "dist/src/cli/runLabCli.js",
   "dist/src/commands/runAuditCommand.js",
@@ -943,6 +947,49 @@ async function main() {
         `Installed --version output ("${installedVersionOutput}") does not match installed package.json version ("${EXPECTED_PACKAGE_VERSION}").`
       );
     }
+
+    // Exercise normal FACTS03 routing before the independent experiment gates.
+    const factsGate = "FACTS03_MANAGED_AUDIT";
+    const factsModuleRoot = path.join(installedPackageRoot, "dist", "src", "audits", "core");
+    const { verifyAuditExecutionReceipts } = await import(pathToFileURL(path.join(factsModuleRoot, "auditExecutionReceipt.js")).href);
+    for (const [label, expression, expectedExit] of [
+      ["complete", "", 0],
+      ["incomplete", "void import(process.env.LAB_FIXTURE_DESTINATION);", 2],
+    ]) {
+      const target = path.join(tempRoot, "facts03-" + label);
+      const workspace = path.join(dirs.workspace, "facts03-" + label);
+      const out = path.join(workspace, "reports", "code-rot");
+      mkdirSync(path.join(target, "tests"), { recursive: true });
+      mkdirSync(workspace, { recursive: true });
+      writeFileSync(path.join(target, "tests", "smoke.test.ts"),
+        "import { test } from '@playwright/test';\ntest.only('retained', () => {});\n" + expression + "\n");
+      const before = await snapshotDirectory(target);
+      const audit = runInstalledCli(cliCommand, dirs.consumer, [
+        "--workspace", workspace, "audit", "--target", target, "--types", "code-rot",
+        "--include", "tests", "--format", "json", "--fail-on", "none", "--out", out,
+      ], envWithBin);
+      if (audit.status !== expectedExit) fail(factsGate, label + " control returned the wrong native exit.", describeChildResult(audit));
+      const report = JSON.parse(readFileSync(path.join(out, "code-rot-audit.json"), "utf8"));
+      const coverage = report.summary?.predicateCoverage;
+      if (report.exit?.code !== expectedExit || coverage?.schemaVersion !== "1.0.0" ||
+          coverage.context?.packageVersion !== "1.16.4" || coverage.context?.extractorRevision !== "source-audit-v1.9.0" ||
+          coverage.coverageCompletenessStatus !== (expectedExit === 0 ? "COMPLETE" : "INCOMPLETE") ||
+          !report.issues.some(issue => issue.detectorId === "test-rot" && issue.title.includes(".only"))) {
+        fail(factsGate, label + " control did not retain the expected finding and structured coverage.");
+      }
+      const receiptRoot = path.join(workspace, "lab-output", "evidence");
+      const executions = readdirSync(receiptRoot);
+      if (executions.length !== 1) fail(factsGate, "Expected one native receipt for " + label);
+      const receipt = path.join(receiptRoot, executions[0]);
+      const admitted = JSON.parse(readFileSync(path.join(receipt, "kit-package.json"), "utf8")).evidence;
+      if (verifyAuditExecutionReceipts(receipt).terminal !== "outcome" ||
+          admitted.cliSha256 !== "d06601d08d729d86d01ba108dc2ddfb50002f722bd25092729cc6853633ec880" ||
+          admitted.cliSha256 !== coverage.context.cliSha256 || !admitted.facts03 ||
+          !isDeepStrictEqual(await snapshotDirectory(target), before)) {
+        fail(factsGate, label + " control has an incorrect producer, receipt or target identity.");
+      }
+    }
+    console.log("FACTS03_MANAGED_AUDIT: PASS (native exits 0 and 2, retained finding, structured coverage and native receipts)");
 
     const experimentListResult = runInstalledCli(cliCommand, dirs.consumer, ["experiment", "list", "--json"], envWithBin);
     if (experimentListResult.status !== 0) {

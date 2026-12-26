@@ -83,6 +83,8 @@
     "docs/CURRENT_STATE.md": {
       "role": "operational state",
       "requiredHeadings": [
+        "v0.11.2 development — LAB-FACTS-03",
+        "Historical remediation and target certification",
         "Version and publication state",
         "Operational state",
         "Implemented",
@@ -126,6 +128,8 @@
     "docs/ARCHITECTURE.md": {
       "role": "current architecture",
       "requiredHeadings": [
+        "LAB-FACTS-03 extension",
+        "Nested audit predicate coverage report",
         "Current implemented architecture",
         "Experiment-plugin runtime",
         "Target model",
@@ -205,6 +209,7 @@
     "docs/WORKFLOWS.md": {
       "role": "procedures",
       "requiredHeadings": [
+        "LAB-FACTS-03 prospective verification",
         "Current workflow families",
         "Fake-agent final demo",
         "Context-strategy experiment run",
@@ -258,6 +263,7 @@
     "docs/METRICS.md": {
       "role": "metric glossary",
       "requiredHeadings": [
+        "LAB-FACTS-03 audit predicate-coverage metrics",
         "Metric interpretation quick reference",
         "Project complexity metrics",
         "Prompt complexity metrics",
@@ -372,6 +378,7 @@
       "v0.10.1",
       "v0.11.0",
       "v0.11.1",
+      "v0.11.2",
       "v0.12.0",
       "v0.13.0",
       "v0.14.0",

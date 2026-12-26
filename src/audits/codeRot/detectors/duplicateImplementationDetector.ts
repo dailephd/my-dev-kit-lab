@@ -1,8 +1,11 @@
 import { kitPredicateContent } from "../utils/sourceFactsLookup.js";
-import { KitSourceEvidenceAcquisitionError } from "../../core/kitSourceEvidence.js";
-import type { AuditDetector, AuditDetectorContext } from "../../core/auditRegistry.js";
+import { KitSourceEvidenceAcquisitionError, qualifyKitDeclarationPredicate } from "../../core/kitSourceEvidence.js";
+import { planFacts03Request, type AuditDetector, type AuditDetectorContext, type AuditPredicateCoverage } from "../../core/auditRegistry.js";
+import { isFacts03DeclarationEvidence, type Facts03ConsumerResult } from "../../core/kitFacts03Consumer.js";
+import { qualifyFacts03ScopedDeclarations } from "../../core/kitSourceAdapter.js";
+import { DECLARATION_COMPLETENESS_PROFILE } from "../../core/kitFacts03Wire.js";
 import type { AuditIssue } from "../../core/auditIssue.js";
-import type { DeclarationFactKind } from "../../core/sourceFacts.js";
+import type { DeclarationFact, DeclarationFactKind, SourceFileFacts } from "../../core/sourceFacts.js";
 import {
   firstPathSegment,
   GENERIC_INFRA_BASENAMES,
@@ -39,6 +42,8 @@ import { isJvmCommonLowSignalDeclarationName } from "../utils/jvmSourceFactsUtil
 //     `id: "..."` string literals via a cheap regex (not a semantic parse),
 //     per the spec's own suggested simplification for that bullet.
 // ---------------------------------------------------------------------------
+
+import { coverageAcquisitionReason, type CoverageAttribution } from "../../core/auditCoverage.js";
 
 const DETECTOR_ID = "duplicate-implementation-candidate";
 const MAX_READ_BYTES = 200_000;
@@ -79,7 +84,7 @@ export const DUPLICATE_IMPLEMENTATION_DETECTOR: AuditDetector = {
     if (ctx.config.include.includes("architecture")) {
       issues.push(...findParallelDirectories(ctx.inventory.files.map((f) => f.relativePath)));
       issues.push(...findDuplicateBasenamesAcrossRoots(ctx.inventory.sourceFiles.map((f) => f.relativePath)));
-      issues.push(...findDuplicateDeclarationCandidates(ctx));
+      issues.push(...await findDuplicateDeclarationCandidates(ctx));
     }
 
     issues.push(...(await findDuplicateDetectorRegistryIds(ctx)));
@@ -246,7 +251,7 @@ function firstTopLevelUnderSrc(relativePath: string): string | null {
 // check. Weak/low-confidence signal, same spirit as
 // findDuplicateBasenamesAcrossRoots(): the same exported declaration name
 // and kind (e.g. two exported `class Logger`) appears in 2-4 distinct
-// "source"-role files that a registered analyzer actually parsed. Bounded
+// "source"-role files with ordinary parsed or scoped declaration evidence. Bounded
 // to declaration kinds that carry real implementation weight
 // (function/class/interface/type/enum) -- "variable"/"constant"/"method"/
 // "unknown" are excluded as too noisy (methods repeat across unrelated
@@ -259,56 +264,152 @@ function firstTopLevelUnderSrc(relativePath: string): string | null {
 // AuditDetectorContext without it), so this check is purely additive.
 const NOISY_DECLARATION_KINDS = new Set<DeclarationFactKind>(["variable", "constant", "method", "unknown"]);
 
-function findDuplicateDeclarationCandidates(ctx: AuditDetectorContext): AuditIssue[] {
-  if (!ctx.sourceFacts) return [];
-  const index = indexSourceFactsByPath(ctx.sourceFacts);
-  const byKey = new Map<string, { name: string; kind: DeclarationFactKind; paths: Set<string> }>();
+const DECLARATION_MEMBER = "declarationCompletenessProof";
 
-  for (const facts of index.values()) {
-    if (facts.role !== "source") continue;
-    if (facts.parseStatus !== "parsed") continue;
+function eligibleDeclaration(facts: SourceFileFacts, declaration: DeclarationFact): boolean {
+  if (!declaration.exported || NOISY_DECLARATION_KINDS.has(declaration.kind)) return false;
+  const name = declaration.name.toLowerCase();
+  if (isGenericOrTestPrefixedDeclarationName(name)) return false;
+  return !((facts.language === "java" || facts.language === "kotlin") && isJvmCommonLowSignalDeclarationName(name));
+}
 
-    for (const decl of facts.declarations) {
-      if (!decl.exported) continue;
-      if (NOISY_DECLARATION_KINDS.has(decl.kind)) continue;
-      const nameLower = decl.name.toLowerCase();
-      if (isGenericOrTestPrefixedDeclarationName(nameLower)) continue;
-      // v0.3.3 Batch 2 -- Java/Kotlin-specific common/low-signal name
-      // suppression (Main, App, Config, Service, Controller, test*, ...).
-      // Gated to java/kotlin so existing TS/JS/Python behavior is
-      // unaffected -- a TS/JS file exporting `class Service {}` (a very
-      // ordinary, non-generic name in that ecosystem) must keep being
-      // considered, unlike the JVM ecosystem where these names are
-      // conventionally near-meaningless boilerplate labels.
-      if ((facts.language === "java" || facts.language === "kotlin") && isJvmCommonLowSignalDeclarationName(nameLower)) {
-        continue;
-      }
+function reportDeclarationCoverage(
+  ctx: AuditDetectorContext, facts: SourceFileFacts, predicate: string,
+  actualStatus: string, status: AuditPredicateCoverage["status"], reason: string,
+  declarations: readonly DeclarationFact[] = [],
+  attribution?: CoverageAttribution,
+): void {
+  const diagnostic = [
+    DECLARATION_COMPLETENESS_PROFILE,
+    "snapshot=" + (ctx.sourceFacts?.kitEvidence?.snapshotId ?? "unavailable"),
+    ...declarations.flatMap(({ provenance }) => provenance
+      ? [JSON.stringify({ factId: provenance.factId, startLine: provenance.startLine,
+          startColumn: provenance.startColumn, endLine: provenance.endLine, endColumn: provenance.endColumn })]
+      : []),
+  ].join(" ");
+  const mandatory = status !== "FINDING_SUPPORTED";
+  if (ctx.reportCoverage) {
+    ctx.reportCoverage({ detectorId: DETECTOR_ID, predicate, source: { kind: "file", identity: facts.relativePath },
+      capability: "declarations", actualStatus, status, mandatory, reason, diagnostic,
+      attribution: attribution && { ...attribution, predicateId: predicate } });
+  } else if (status === "UNAVAILABLE") {
+    ctx.reportUnavailable?.(DETECTOR_ID, predicate, facts.relativePath, reason + " " + diagnostic, "declarations");
+  }
+}
 
-      // v0.3.2 Batch 2 -- the key is scoped by `facts.analyzerId` (not
-      // `facts.language`) so a Python declaration is only ever compared
-      // against other Python declarations, never against a same-named
-      // TypeScript/JavaScript one. `analyzerId`, not `language`, is the
-      // right scope here: TypeScript and JavaScript are two different
-      // NormalizedLanguage values but share one analyzer
-      // (typescript-javascript-analyzer) and were already compared together
-      // before this batch -- scoping by `language` instead would have
-      // silently split that existing, still-desired TS/JS pairing in two
-      // (each side then below the "2+ files" threshold, so both would be
-      // dropped entirely), which is exactly the "preserve existing
-      // TypeScript/JavaScript duplicate behavior" regression this batch
-      // must not introduce. Scoping by `analyzerId` fixes the real
-      // cross-language bug (Python vs TS/JS) without touching TS/JS's own
-      // existing behavior at all. v0.3.3 Batch 2 -- this same scoping is
-      // why Java ("java-analyzer") and Kotlin ("kotlin-analyzer") never
-      // group with each other, TS/JS, or Python: they are two distinct
-      // analyzers with two distinct ids, deliberately not unified into one
-      // "JVM" scope in this batch (a same-named Java class and Kotlin
-      // class are not the same declaration in the same language, and
-      // conflating them risks a false "duplicate" signal across languages
-      // that don't even share syntax).
-      const key = `${facts.analyzerId}:${decl.kind}:${nameLower}`;
-      const entry = byKey.get(key) ?? { name: decl.name, kind: decl.kind, paths: new Set<string>() };
+function scopedDeclarationCandidates(
+  ctx: AuditDetectorContext, facts: SourceFileFacts, candidates: readonly DeclarationFact[],
+  result: Facts03ConsumerResult | undefined, unavailableReason: string, unavailableCode?: string,
+): readonly DeclarationFact[] {
+  if (result?.status !== "AVAILABLE") {
+    const reason = result ? [result.reason, result.detail].filter(Boolean).join(" ") : unavailableReason;
+    const reasonCode = result?.reason ?? unavailableCode;
+    const reasonCodes = reasonCode ? [reasonCode] : [];
+    reportDeclarationCoverage(ctx, facts, "duplicate declarations: exported-named scope", "unavailable", "UNAVAILABLE",
+      "P04 exported-named coverage unavailable. " + reason, [], {
+        precision: "AGGREGATE_SCOPE", aggregateScope: "named-top-level", dimension: "exported-named",
+        evidenceProfiles: ["P04"], reasonClass: coverageAcquisitionReason(reasonCode, "ACQUISITION_UNAVAILABLE"), reasonCodes });
+    reportDeclarationCoverage(ctx, facts, "duplicate declarations: residual legacy scope", "OPEN", "UNAVAILABLE",
+      "Ordinary declaration evidence does not close the residual legacy domain. " + reason, [], {
+        precision: "AGGREGATE_SCOPE", aggregateScope: "legacy-declarations-outside-exported-named",
+        dimension: "residual-legacy", boundState: "OPEN", evidenceProfiles: ["P04", "ordinary-declaration"],
+        reasonClass: "OPEN_RESIDUAL_DECLARATION_DOMAIN", reasonCodes });
+    return [];
+  }
+  if (result.value.member !== DECLARATION_MEMBER || !isFacts03DeclarationEvidence(result)) {
+    throw new KitSourceEvidenceAcquisitionError("invalid-request", "Duplicate declarations require authenticated P04 evidence.");
+  }
+
+  const qualified = qualifyFacts03ScopedDeclarations(facts, result, candidates);
+  const { exportedNamedCoverage, scopedWitnesses, authenticatedResidual, unqualifiedResidual, residualDomain } = qualified;
+  const exportedComplete = exportedNamedCoverage === "complete";
+  const witnesses = (declarations: readonly DeclarationFact[]) =>
+    declarations.flatMap(({ provenance }) => provenance ? [{ factId: provenance.factId, span: provenance }] : []);
+  const proof = result.value.proof;
+  const exportedScope = { precision: "AGGREGATE_SCOPE", aggregateScope: "named-top-level",
+    dimension: "exported-named", evidenceProfiles: ["P04"], producerProfile: proof.profile } as const;
+  const residualScope = { precision: "AGGREGATE_SCOPE", aggregateScope: "legacy-declarations-outside-exported-named",
+    dimension: "residual-legacy", evidenceProfiles: ["P04", "ordinary-declaration"] } as const;
+  reportDeclarationCoverage(ctx, facts, "duplicate declarations: exported-named scope", exportedNamedCoverage,
+    exportedComplete ? "QUALIFIED" : "UNAVAILABLE",
+    exportedComplete ? "Named top-level exported declaration coverage is complete."
+      : "Named top-level exported declaration coverage is incomplete. " +
+        result.value.proof.exportedNamedDeclarations.reasonCodes.join(", "),
+    scopedWitnesses, { ...exportedScope, relatedFacts: witnesses(scopedWitnesses),
+      reasonCodes: proof.exportedNamedDeclarations.reasonCodes,
+      dimensions: [
+        { dimension: "executable", coverage: proof.executableDeclarations.coverage, reasonCodes: proof.executableDeclarations.reasonCodes },
+        { dimension: "exported-named", coverage: proof.exportedNamedDeclarations.coverage, reasonCodes: proof.exportedNamedDeclarations.reasonCodes },
+      ],
+      observations: proof.regionObservations.map(region => ({
+        id: region.classification, span: region.span, reasonCodes: region.reasonCode ? [region.reasonCode] : [],
+      })),
+      reasonClass: exportedComplete ? "OTHER" : exportedNamedCoverage === "unsupported"
+        ? "UNSUPPORTED_PROFILE_OR_PLATFORM" : "INCOMPLETE_DECLARATION_SCOPE" });
+  if (scopedWitnesses.length > 0) {
+    reportDeclarationCoverage(ctx, facts, "duplicate declarations: scoped witnesses", exportedNamedCoverage,
+      "FINDING_SUPPORTED", "Individually qualified exported-named declarations.", scopedWitnesses,
+      { ...exportedScope, relatedFacts: witnesses(scopedWitnesses), reasonClass: "FINDING_SUPPORTED" });
+  }
+  if (authenticatedResidual.length > 0) {
+    reportDeclarationCoverage(ctx, facts, "duplicate declarations: authenticated residual", residualDomain,
+      "FINDING_SUPPORTED", "Individually authenticated ordinary declarations outside the witness set.", authenticatedResidual,
+      { ...residualScope, relatedFacts: witnesses(authenticatedResidual), reasonClass: "FINDING_SUPPORTED" });
+  }
+  for (const [index, declaration] of unqualifiedResidual.entries()) {
+    reportDeclarationCoverage(ctx, facts, "duplicate declarations: unqualified residual", residualDomain, "UNAVAILABLE",
+      "Eligible residual declaration " + (index + 1) + " lacks independent authentication: " + declaration.name + ".", [declaration],
+      { precision: "UNATTRIBUTED", dimension: "residual-legacy", evidenceProfiles: ["ordinary-declaration"],
+        reasonClass: "INCOMPLETE_DECLARATION_SCOPE" });
+  }
+  reportDeclarationCoverage(ctx, facts, "duplicate declarations: residual legacy scope", residualDomain,
+    residualDomain === "OPEN" ? "UNAVAILABLE" : "QUALIFIED",
+    residualDomain === "OPEN" ? "Ordinary declaration evidence does not close the residual legacy domain."
+      : "Ordinary declaration evidence closes the residual legacy domain.", [], {
+      ...residualScope, boundState: residualDomain === "OPEN" ? "OPEN" : undefined,
+      reasonClass: residualDomain === "OPEN" ? "OPEN_RESIDUAL_DECLARATION_DOMAIN" : "OTHER" });
+  return [...scopedWitnesses, ...authenticatedResidual];
+}
+
+async function findDuplicateDeclarationCandidates(ctx: AuditDetectorContext): Promise<AuditIssue[]> {
+  const snapshot = ctx.sourceFacts;
+  if (!snapshot) return [];
+  const reader = ctx.kitSourceReader;
+  const sourceFiles = [...indexSourceFactsByPath(snapshot).values()].filter(facts => facts.role === "source");
+  const planned = sourceFiles.map(facts => ({
+    facts,
+    candidates: [...new Set(facts.declarations)].filter(declaration => eligibleDeclaration(facts, declaration)),
+    plan: planFacts03Request(ctx.facts03Requirements ?? [], DETECTOR_ID, DECLARATION_MEMBER,
+      { path: facts.relativePath }, snapshot, reader, facts.parseStatus === "parsed" &&
+        (!reader?.facts03Producer || qualifyKitDeclarationPredicate(facts) === "QUALIFIED_NEGATIVE")),
+  }));
+  const selections = planned.flatMap(({ plan }) => plan.status === "NEEDS_SUPPLEMENT" ? [plan.selection] : []);
+  const results = selections.length ? await reader!.readFacts03Evidence!(selections) : [];
+  if (results.length !== selections.length) {
+    throw new KitSourceEvidenceAcquisitionError("invalid-request", "Incomplete P04 reader result list.");
+  }
+  let position = 0;
+  const byKey = new Map<string, { name: string; kind: DeclarationFactKind; paths: Set<string>; scoped: boolean }>();
+  for (const { facts, candidates, plan } of planned) {
+    const ordinary = plan.status === "ORDINARY_SUFFICIENT" ||
+      (plan.status === "NOT_APPLICABLE" && facts.parseStatus === "parsed");
+    if (!ordinary && (plan.status === "NOT_APPLICABLE" ||
+        (!reader?.facts03Producer && plan.status === "UNAVAILABLE" && plan.reason === "unsupported-producer"))) continue;
+
+    const result = plan.status === "NEEDS_SUPPLEMENT" ? results[position++] : undefined;
+    if (result && (result.selection.member !== DECLARATION_MEMBER ||
+        !("path" in result.selection) || result.selection.path !== facts.relativePath)) {
+      throw new KitSourceEvidenceAcquisitionError("invalid-request", "P04 reader result differs from the selected declaration path.");
+    }
+    const declarations = ordinary ? candidates : scopedDeclarationCandidates(ctx, facts, candidates, result,
+      plan.status === "UNAVAILABLE" ? plan.reason : "P04 result unavailable.", plan.status === "UNAVAILABLE" ? plan.reason : undefined);
+
+    // JS/TS share an analyzer. Python, Java and Kotlin each group independently.
+    for (const decl of declarations) {
+      const key = [facts.analyzerId, decl.kind, decl.name.toLowerCase()].join(":");
+      const entry = byKey.get(key) ?? { name: decl.name, kind: decl.kind, paths: new Set<string>(), scoped: false };
       entry.paths.add(facts.relativePath);
+      entry.scoped ||= !ordinary;
       byKey.set(key, entry);
     }
   }
@@ -338,7 +439,9 @@ function findDuplicateDeclarationCandidates(ctx: AuditDetectorContext): AuditIss
         evidence: [
           {
             kind: "reference",
-            message: `Source facts: an exported ${entry.kind} named "${entry.name}" was parsed in ${sortedPaths.length} distinct files.`,
+            message: entry.scoped
+              ? "Source facts: authenticated exported declaration candidates in the listed files, subject to manual review."
+              : `Source facts: an exported ${entry.kind} named "${entry.name}" was parsed in ${sortedPaths.length} distinct files.`,
             excerpt: sortedPaths.join(", "),
             source: DETECTOR_ID,
             confidence: "low",

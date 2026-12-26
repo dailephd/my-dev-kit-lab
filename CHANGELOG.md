@@ -4,6 +4,10 @@ All notable changes to my-dev-kit-lab are documented here.
 
 ## [Unreleased]
 
+- LAB-FACTS-03 qualifies the exact Kit 1.16.4 producer and consumes six supplemental proof profiles through the managed audit.
+- Preserve independent findings and qualified positive observations while reporting unresolved mandatory coverage for dead-code candidates, test rot and duplicate declarations.
+- Add structured predicate coverage to the existing audit report, including obligation and fact attribution, candidate impact and coverage accounting.
+
 ## [0.11.1] - 2026-11-27
 
 ### LAB-FACTS-02

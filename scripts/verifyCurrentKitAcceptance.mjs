@@ -5,7 +5,7 @@ import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL, fileURLToPath } from 'node:url';
-import { sourceIdentity, publicTemporaryRoot, verificationOutputDirectory, ownedDirectory, requireCurrentPublicPrerequisites, PRIVATE_TEST_FILES } from './run-verification-lane.mjs';
+import { sourceIdentity, publicTemporaryRoot, verificationOutputDirectory, ownedDirectory, currentRuntimeDirectory, requireCurrentPublicPrerequisites, PRIVATE_TEST_FILES } from './run-verification-lane.mjs';
 
 export const CURRENT_CONTRACT = 'LAB-KIT-01-CURRENT-CANDIDATE-ACCEPTANCE/1.0.0';
 export const CURRENT_ROUTE = 'V010-KIT-CURRENT-ACCEPTANCE-ROUTE-01/1.0.0';
@@ -20,6 +20,7 @@ export const PLATFORM_TESTS = Object.freeze([
 ]);
 export const CURRENT_PROTECTED_TESTS = Object.freeze([
   'tests/audits/kitGate5AcceptedBaseline.test.ts', 'tests/audits/kitSourcePartialImports.test.ts',
+  'tests/audits/kitFacts03CurrentReader.test.ts',
   'tests/audits/kitSourceEvidence.test.ts', 'tests/audits/kitSourceProvider.test.ts',
   'tests/audits/auditRunnerKitBridge.test.ts', 'tests/audits/auditCommandCodeRotSmoke.test.ts',
   'tests/audits/verificationLanes.test.ts', 'tests/audits/currentKitAcceptance.test.ts', ...PLATFORM_TESTS,
@@ -30,6 +31,7 @@ const ORACLE_SHA = 'a30cad80f5de3975cc17d6b804d7aeedccdb3a3d7f412b5950c098a3176f
 // Exact prospective scope from the qualified reference-closure dispositions.
 const HISTORICAL_PUBLISHED_SCOPE_SHA = 'adc278ddc90b672293fb9b068259de1b7560b98a5951397b23271ec676008992';
 const PUBLISHED_SCOPE_SHA = '3c814531ab533753ad1d6afd4bbad236a7406568f06fac588763951cc8b599e5';
+const FACTS03_SCOPE_SHA = '9227bc8d3e0e38f664ce66b49b59d74dad237f8acac00878e184d0af74d47433';
 const SOURCE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const hash = b => createHash('sha256').update(b).digest('hex');
 const stable = v => JSON.stringify(v, (_k, x) => x && !Array.isArray(x) && typeof x === 'object' ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => a.localeCompare(b))) : x);
@@ -78,7 +80,7 @@ export async function currentIdentity(root) {
   assert(stable(policy.historical) === stable(HISTORICAL_STATE), 'Historical PASS substitution');
 
   const providerModule = await import(pathToFileURL(path.join(SOURCE_ROOT, 'dist/src/audits/core/kitSourceProvider.js')).href);
-  const profile = providerModule.QUALIFIED_CURRENT_PUBLISHED_KIT;
+  const profile = providerModule.FACTS03_PUBLISHED_KIT;
   const provider = publishedScope(policy).provider;
   assert(provider === 'published-' + profile.packageVersion, 'Wrong prospective provider');
   const kitRoot = path.join(root, 'node_modules', profile.packageName);
@@ -92,7 +94,9 @@ export async function currentIdentity(root) {
     entry?.integrity === profile.archiveIntegrity, 'Invalid Kit lock identity');
   return { candidateSha: git(root, ['rev-parse', 'HEAD']), sourceIdentity: source, portableSourceIdentity: portableIdentity(root),
     lockSha256: hash(await read(root, 'package-lock.json')), packageMetadataSha256: hash(await read(root, 'package.json')),
-    oracleSha256: ORACLE_SHA, policySha256: hash(await read(root, POLICY)), kitCliSha256: kit.cliSha256, kitProvider: provider, kitArchiveIntegrity: profile.archiveIntegrity,
+    oracleSha256: ORACLE_SHA, policySha256: hash(await read(root, POLICY)), kitCliSha256: kit.cliSha256, kitProvider: provider,
+    kitArchiveSha256: profile.archiveSha256, kitArchiveIntegrity: profile.archiveIntegrity,
+    kitArtifactSchemaVersion: profile.artifactSchemaVersion, kitExtractorRevision: profile.extractorRevision,
     kitPackageIdentity: tree(path.join(root, 'node_modules/@dailephd/my-dev-kit')),
     nodeSha256: hash(fs.readFileSync(process.execPath)), nodeVersion: process.version,
     vitestSha256: hash(await read(root, 'node_modules/vitest/dist/cli.js')),
@@ -145,14 +149,18 @@ export function verifyNativeTests(native, listing, root, platform, lane) {
 }
 function publishedScope(policy) {
   assert(hash(stable(policy.historicalPublishedProviderV1160)) === HISTORICAL_PUBLISHED_SCOPE_SHA, 'Changed historical published-provider scope');
-  const scope = policy.prospectivePublishedProvider;
-  assert(scope && hash(stable(scope)) === PUBLISHED_SCOPE_SHA, 'Unauthorized prospective published-provider scope');
+  assert(hash(stable(policy.prospectivePublishedProvider ?? null)) === PUBLISHED_SCOPE_SHA, 'Unauthorized prospective published-provider scope');
+  const scope = policy.prospectiveFacts03;
+  assert(scope && hash(stable(scope)) === FACTS03_SCOPE_SHA, 'Unauthorized prospective FACTS03 scope');
   return scope;
 }
 
 export function verifyCurrentFixtureCoverage(cell, policy, fixtureRoot, detectors) {
   const contract = publishedScope(policy).fixtures.find(row => row.fixtureRoot === fixtureRoot);
-  const expected = contract?.gaps.map(gap => gap.record) ?? [];
+  assert(/^[a-f0-9]{64}$/.test(cell?.snapshotId ?? ''), 'Missing qualified fixture snapshot: ' + fixtureRoot);
+  const expected = contract?.gaps.map(({ record }) => ({
+    ...record, reason: record.reason.replace('<SNAPSHOT>', cell.snapshotId),
+  })) ?? [];
   const errors = expected.map(record => ({
     id: record.detectorId,
     message: 'PARTIAL_COVERAGE UNAVAILABLE: ' + record.predicate + '; ' + record.source.kind + '=' + record.source.identity +
@@ -167,6 +175,7 @@ export function verifyCurrentFixtureCoverage(cell, policy, fixtureRoot, detector
 
 export function currentProspectiveFixtureRoots(policy) {
   return new Set([...publishedScope(policy).fixtures.map(row => row.fixtureRoot),
+    ...policy.prospectivePublishedProvider.fixtures.map(row => row.fixtureRoot),
     ...[...policy.prospectiveCommentDispositions.map(row => row.decisionId), ...JVM_DECISIONS].map(id => id.split('::')[0])]);
 }
 
@@ -198,13 +207,31 @@ export function prospectiveCurrentFindings(oracle, policy, root = SOURCE_ROOT) {
       findings.some(f => f.id === 'test-rot:' + source + ':skip-usage:' + (line + 2)), 'Invalid prospective comment witness');
     excluded.set(amendment.decisionId, amendment.findingId);
   }
-  const dispositions = new Map(publishedScope(policy).findingDispositions.map(row => [row.decisionId, row.withheldFindingIds]));
+  const scope = publishedScope(policy);
+  const dispositions = new Map(policy.prospectivePublishedProvider.findingDispositions.map(row => [row.decisionId, row.withheldFindingIds]));
+  for (const cell of scope.fixtures) for (const gap of cell.gaps) verifyFixtureWitness(root, oracle, gap.witness);
+  const absence = new Map(scope.ordinaryAbsence.map(row => {
+    verifyFixtureWitness(root, oracle, row.witness);
+    const decision = oracle.decisions.find(d => d.decisionId === row.decisionId);
+    const finding = decision?.normalizedKitFindings.find(f => f.id === row.findingId);
+    assert(finding?.affectedFiles.includes(row.origin) && finding.evidence.some(e => e.filePath === row.origin && e.excerpt === row.specifier),
+      'Invalid prospective ordinary absence witness');
+    return [row.findingId, `The qualified relative import "${row.specifier}" in ${row.origin} has no applicable physical destination.`];
+  }));
   return oracle.decisions.map(d => {
     const withheld = dispositions.get(d.decisionId) ?? [];
     assert(withheld.every(id => d.normalizedKitFindings.some(f => f.id === id)), 'Unknown historical finding disposition');
     return { decisionId: d.decisionId,
-      normalizedKitFindings: d.normalizedKitFindings.filter(f => f.id !== excluded.get(d.decisionId) && !withheld.includes(f.id)) };
+      normalizedKitFindings: d.normalizedKitFindings.filter(f => f.id !== excluded.get(d.decisionId) && !withheld.includes(f.id))
+        .map(f => absence.has(f.id) ? { ...f, description: absence.get(f.id) } : f) };
   });
+}
+
+function verifyFixtureWitness(root, oracle, witness) {
+  const bytes = fs.readFileSync(path.join(root, witness.path));
+  assert(oracle.fixtureFileHashes[witness.path] === witness.sha256 && hash(bytes) === witness.sha256, 'Changed FACTS03 scope source witness');
+  const text = witness.path.endsWith('.input') ? JSON.parse(bytes.toString()) : bytes.toString();
+  assert(text.split(/\r?\n/)[witness.line - 1] === witness.sourceText, 'Changed FACTS03 scope source line');
 }
 
 const JVM_DECISIONS = new Set(['java', 'kotlin'].map(language =>
@@ -273,10 +300,26 @@ async function verifyProspectiveObservationReplay(root, output, env, decisions, 
   return replay.jvmProofs;
 }
 
-function authorityDirectory(root, output) {
+function repositoryAuthority(root) {
   const common = path.resolve(root, git(root, ['rev-parse', '--git-common-dir']));
   assert(path.basename(common) === '.git', 'Unknown Git authority');
-  verificationOutputDirectory(path.dirname(common), path.join(output, 'marker.json'));
+  return path.dirname(common);
+}
+function authorityDirectory(root, output) {
+  verificationOutputDirectory(repositoryAuthority(root), path.join(output, 'marker.json'));
+}
+function currentEnvironment(root) {
+  const authority = repositoryAuthority(root), temp = publicTemporaryRoot(root);
+  const env = { ...process.env, TEMP: temp, TMP: temp, TMPDIR: temp, TSX_DISABLE_CACHE: '1', PYTHONDONTWRITEBYTECODE: '1',
+    LAB_VERIFICATION_LANE: 'public', MY_DEV_KIT_LAB_KEEP_PACKED_FIXTURE: '1',
+    npm_config_cache: currentRuntimeDirectory(authority, root, path.join(root, '.my-dev-kit-workflow/npm-cache'), process.env.npm_config_cache),
+    npm_config_logs_dir: ownedDirectory(root, path.join(root, '.my-dev-kit-workflow/npm-logs')),
+    PLAYWRIGHT_BROWSERS_PATH: currentRuntimeDirectory(authority, root, path.join(root, '.my-dev-kit-workflow/browser-cache'), process.env.PLAYWRIGHT_BROWSERS_PATH) };
+  for (const name of ['LAB_CURRENT_MODIFIER_REPLAY', 'LAB_CURRENT_ORACLE_OUTPUT', 'LAB_PUBLIC_VERIFICATION_RESULT',
+    'LAB_SW121_MATRIX_ARCHIVE', 'LAB_SW121_MATRIX_PACKAGE', 'LAB_SW121_MATRIX_OUTPUT', 'LAB_SW121_MATRIX_FIXTURES',
+    'LAB_KIT_GATE5_COMPARISON_FILE', 'LAB_SW123_P6_R3_ROOT', 'LAB_SW123_P6_R3_PACKAGE_ROOT',
+    'LAB_SW123_P5_ROOT', 'LAB_SW123_P5_PACKAGE_ROOT']) delete env[name];
+  return env;
 }
 async function invoke(root, output, id, args, env, timeoutMs = 7_200_000, executable = process.execPath) {
   const result = await (await owners(root)).run({ commandId: id, executable, args, cwd: root, resolveCommand: executable !== process.execPath,
@@ -301,12 +344,7 @@ async function deriveListing(root, output, lane, env, id) {
 export async function collectCurrent(root, output, lane) {
   assert(['public', 'protected', 'platform', 'packed'].includes(lane), 'Unknown current lane');
   assert(!fs.existsSync(output), 'Existing/conflicting run destination'); authorityDirectory(root, output);
-  const env = { ...process.env, TEMP: publicTemporaryRoot(root), TMP: publicTemporaryRoot(root), TMPDIR: publicTemporaryRoot(root),
-    TSX_DISABLE_CACHE: '1', PYTHONDONTWRITEBYTECODE: '1', LAB_VERIFICATION_LANE: 'public', MY_DEV_KIT_LAB_KEEP_PACKED_FIXTURE: '1',
-    npm_config_cache: ownedDirectory(root, path.join(root, '.my-dev-kit-workflow/npm-cache')),
-    npm_config_logs_dir: ownedDirectory(root, path.join(root, '.my-dev-kit-workflow/npm-logs')),
-    PLAYWRIGHT_BROWSERS_PATH: ownedDirectory(root, path.join(root, '.my-dev-kit-workflow/browser-cache')) };
-  delete env.LAB_CURRENT_MODIFIER_REPLAY; delete env.LAB_SW121_MATRIX_ARCHIVE; delete env.LAB_SW121_MATRIX_PACKAGE; delete env.LAB_SW121_MATRIX_OUTPUT; delete env.LAB_KIT_GATE5_COMPARISON_FILE; delete env.LAB_CURRENT_ORACLE_OUTPUT; delete env.LAB_PUBLIC_VERIFICATION_RESULT;
+  const env = currentEnvironment(root);
   if (lane === 'packed') {
     const common = path.resolve(root, git(root, ['rev-parse', '--git-common-dir']));
     const compact = ownedDirectory(path.dirname(common), path.join(path.dirname(common), '.my-dev-kit-workflow/tmp/current-kit-packed-temp'));
@@ -330,7 +368,7 @@ export async function collectCurrent(root, output, lane) {
       manifest.command = currentCommand(lane);
       const npmArgs = lane === 'public' ? ['run', 'test:public', '--'] : ['test', '--', ...manifest.command];
       manifest.invocation = await invoke(root, output, 'tests', [...npmArgs,
-        '--reporter=json', '--outputFile=' + path.join(output, resultFile)], env, 7_200_000, 'npm');
+        '--maxWorkers=1', '--reporter=json', '--outputFile=' + path.join(output, resultFile)], env, 7_200_000, 'npm');
       manifest.native = { file: resultFile, sha256: hash(await read(output, resultFile)) };
       manifest.listing = { file: listing.file, sha256: hash(await read(output, listing.file)) };
       manifest.observation = verifyNativeTests(JSON.parse(await read(output, resultFile)), listing.value, root, process.platform, lane);
@@ -389,8 +427,7 @@ export async function verifyCurrentLane(root, manifestFile, verifyOutput) {
     const native = JSON.parse(await nativeBytes(root, directory, manifest.native.file, manifest.native.sha256));
     assert(Number.isFinite(native.startTime) && native.startTime >= Date.parse(manifest.startedAt) && native.startTime <= Date.parse(manifest.endedAt), 'Stale native execution time');
     const original = JSON.parse(await nativeBytes(root, directory, manifest.listing.file, manifest.listing.sha256));
-    const env = { ...process.env, TEMP: publicTemporaryRoot(root), TMP: publicTemporaryRoot(root), TMPDIR: publicTemporaryRoot(root), TSX_DISABLE_CACHE: '1', LAB_VERIFICATION_LANE: 'public' };
-    delete env.LAB_CURRENT_MODIFIER_REPLAY; delete env.LAB_SW121_MATRIX_ARCHIVE; delete env.LAB_SW121_MATRIX_PACKAGE; delete env.LAB_SW121_MATRIX_OUTPUT;
+    const env = currentEnvironment(root);
     const independent = await deriveListing(root, verifyOutput, manifest.lane, env, 'independent');
     verifyResponsibilityInventory(original, independent.value, root);
     observation = verifyNativeTests(native, independent.value, root, manifest.environment.platform, manifest.lane);

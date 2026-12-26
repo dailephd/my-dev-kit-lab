@@ -351,3 +351,35 @@ describe("exact Kit-to-Lab inventory identity", () => {
     expect(() => assertSelectionCoversRequired(selected.map((p) => ({ path: p }) as KitFileRecord), required)).toThrow();
   });
 });
+
+describe("FACTS03 predicate applicability", () => {
+  it("offers scoped profiles without replacing existing requirements or widening script-origin policy", () => {
+    const root = fixture(["package.json", "src/main.ts", "src/Legacy.java", "src/audits/raw.ts",
+      "tests/main.spec.ts", "tests/fixtures/raw.json", "scripts/run.ps1", "custom/unrelated.ps1", "docs/guide.md"]);
+    const inventory = scanProjectInventory(root);
+    const deadCode = requirements(root, "dead-code-candidate");
+    expect(deadCode.facts03.filter(item => item.path === "src/main.ts").map(item => item.member)).toEqual([
+      "packageReferenceProof", "resourceReferenceProof", "destinationDomainProof",
+    ]);
+    expect(deadCode.facts03.filter(item => item.member === "powerShellReferenceOriginProof").map(item => item.path))
+      .toEqual(["scripts/run.ps1"]);
+    expect(resolveApplicableKitRequirements([{ id: "dead-code-candidate" }], inventory, ["tests"]).facts03).toEqual([]);
+    expect(requiredKitCapabilitiesForPath(deadCode.requirements, "src/main.ts")).toEqual(["imports"]);
+
+    const testRot = requirements(root, "test-rot");
+    expect(testRot.facts03.map(item => [item.path, item.member])).toEqual([
+      ["tests/main.spec.ts", "packageReferenceProof"], ["tests/main.spec.ts", "resourceReferenceProof"],
+      ["tests/main.spec.ts", "destinationDomainProof"], ["tests/main.spec.ts", "testModifierChainProof"],
+    ]);
+    const duplicate = requirements(root, "duplicate-implementation-candidate");
+    expect(duplicate.facts03).toContainEqual({
+      detectorId: "duplicate-implementation-candidate", path: "src/main.ts",
+      predicate: "scoped-exported-named-declarations", member: "declarationCompletenessProof",
+      obligation: "LEGACY_DECLARATION_DOMAIN_WITH_RESIDUAL",
+    });
+    expect(requiredKitCapabilitiesForPath(duplicate.requirements, "src/main.ts")).toEqual(["declarations"]);
+    expect(duplicate.facts03.some(item => item.path === "src/Legacy.java")).toBe(false);
+    expect(requirements(root, "docs-code-mismatch").facts03).toEqual([]);
+    expect(requirements(root, "cross-platform-rot").facts03).toEqual([]);
+  });
+});

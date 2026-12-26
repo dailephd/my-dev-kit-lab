@@ -1,5 +1,5 @@
 import { KitSourceEvidenceAcquisitionError, registerKitDeclarationPredicateEvidence, type KitFact, type KitFileRecord, type KitSourceEvidence } from "../../../src/audits/core/kitSourceEvidence.js";
-import { createNotCollectedSourceFacts, type KitSourceReader } from "../../../src/audits/core/kitSourceProvider.js";
+import { createNotCollectedSourceFacts, FACTS03_PUBLISHED_KIT, type KitSourceReader } from "../../../src/audits/core/kitSourceProvider.js";
 import type { SourceFileFacts } from "../../../src/audits/core/sourceFacts.js";
 import { createRequire } from "node:module";
 import { runAudit } from "../../../src/audits/core/auditRunner.js";
@@ -891,7 +891,9 @@ describe("R3 script origin reconciliation", () => {
     ctx.config.include = ["package", "cli"];
     const evidence = {
       snapshotId, traversalComplete: true, coverage: { inventoryComplete: true },
-      fileEvidence: new Map(),
+      source: { selectionFingerprint: "d".repeat(64) },
+      producer: { packageName: "@dailephd/my-dev-kit", packageVersion: "1.15.1" },
+      artifactSchemaVersion: "1.2.0", extractorRevision: "source-audit-v1.5.0", fileEvidence: new Map(),
     } as KitSourceEvidence;
     const files = [...new Set([...ctx.inventory.scriptFiles, ...ctx.inventory.sourceFiles])].map(entry => {
       const id = entry.relativePath;
@@ -983,6 +985,42 @@ describe("R3 script origin reconciliation", () => {
       expect(issues.map(issue => issue.id)).toContain("dead-code-candidate:unreferenced-source-file:src/old/dormant.ts");
       expect(issues.map(issue => issue.id)).not.toContain("dead-code-candidate:unreferenced-script-file:scripts/referenced.mjs");
       expect(issues.map(issue => issue.id)).toContain("dead-code-candidate:unreferenced-script-file:scripts/check-docs.mjs");
+    } finally {
+      cleanup(root);
+    }
+  });
+
+  it("reconciles a finite bound after a later positive and retains only the separate affected candidate", async () => {
+    const root = makeTempDir();
+    try {
+      const { ctx, dynamic } = context(root, "bounded");
+      const reader = ctx.kitSourceReader!;
+      const expression = (factId: string, paths: string[], positivePaths: string[] = []) => ({
+        proof: { expressionFactId: factId, snapshotId, outcome: "finite" as const, reasonCode: null,
+          domainComplete: true, positivePaths, selectedTargetUpperBound: paths, excludesSelectedDomain: paths.length === 0 },
+      });
+      ctx.kitSourceReader = { ...reader, facts03Producer: FACTS03_PUBLISHED_KIT, ordinarySourceReference: true,
+        importTarget: async factId => ({
+          mode: "audit-import-target", schemaVersion: "1.1.0", originFile: factId, importFactId: factId,
+          snapshotId, selectionComplete: true, sourceSpecifier: "node:fs", candidatePaths: [],
+          status: "outside-selected-roots", reasonCode: "EXTERNAL", selectedTargetUpperBound: [],
+        }),
+        expressionDomains: async origin => {
+          if (origin === dynamic) return [expression("early-A", ["scripts/referenced.mjs"]),
+            expression("early-B", ["src/old/dormant.ts"]), expression("empty", [])];
+          if (origin === "scripts/referenced.mjs") return [expression("later-A", [origin], [origin])];
+          return [];
+        },
+      };
+      const gaps: string[] = [];
+      ctx.reportUnavailable = (_id, _predicate, _origin, reason) => { gaps.push(reason); };
+      const issues = await DEAD_CODE_CANDIDATE_DETECTOR.run(ctx);
+      expect(gaps).toHaveLength(1);
+      expect(gaps[0]).toContain("[early-B]");
+      expect(gaps[0]).toContain('Remaining affected candidates: ["src/old/dormant.ts"]');
+      expect(issues.map(issue => issue.id)).toContain("dead-code-candidate:unreferenced-script-file:scripts/check-docs.mjs");
+      expect(issues.map(issue => issue.id)).not.toContain("dead-code-candidate:unreferenced-script-file:scripts/referenced.mjs");
+      expect(issues.map(issue => issue.id)).not.toContain("dead-code-candidate:unreferenced-source-file:src/old/dormant.ts");
     } finally {
       cleanup(root);
     }

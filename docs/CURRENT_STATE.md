@@ -6,6 +6,20 @@ This document records the repository's operational state. It is the source of tr
 
 - v0.6.3 readiness covered the exact candidate: GitHub Code Scanning recorded JavaScript/TypeScript and Actions analyses with zero results and zero open alerts; six-cell standard CI and three-OS latest-Node readiness completed successfully. Local optional scanner availability is recorded separately in the readiness evidence.
 
+## v0.11.2 development — LAB-FACTS-03
+
+The managed audit consumes Kit 1.16.4 supplemental proofs for package and resource references, finite destination domains, scoped declarations, Playwright modifier chains and bounded PowerShell reference origins. The existing audit reports show predicate coverage and retain independent findings when mandatory evidence remains incomplete. See [architecture](ARCHITECTURE.md#lab-facts-03-extension) and [metric definitions](METRICS.md#lab-facts-03-audit-predicate-coverage-metrics).
+
+The B6-R4 implementation passed local acceptance on its recorded source and package subjects. The canonical public run recorded 9,087 passed, zero failed and nine authorized skips across 566 files, with two established private historical file exclusions. The protected lane recorded 568 passed, zero failed and two authorized platform skips. Independent public verification recorded CURRENT_LANE_VERIFIED and independent protected verification passed. The current reader covered four responsibilities and the differential verifier checked 150 decisions and 121 committed fixture identities. Packed qualification compared 968 archive and installation files. These lane totals describe separate runs and can overlap. Formal hosted Windows, Linux and macOS qualification and binding to the exact readiness candidate remain outstanding. Release readiness has not been evaluated.
+
+### Historical remediation and target certification
+
+Historical reconciliation identified 776 gap records across 1,355 occurrences. Of the 776 records, 329 were demonstrably resolved, 443 remained unavailable and four were ambiguous. The measured remediation was 329 / 776, or 42.40%. The original immutable replay recorded 1,083 mandatory gaps and 202 findings. The corrected immutable replay recorded 1,088 mandatory gaps and 201 findings. Both returned native exit 2 and both subjects remain uncertified.
+
+For the original replay, the diagnostic reconciliation identified 307 persisting rows, 373 rows split from 136 historical diagnostics, 402 newly explicit package-reference premises and one unmatched modifier row. The net difference was −333 + 237 + 402 + 1 = 307. The 333 historical records without a current gap join include the 329 resolved records and four ambiguous records. Changes in report granularity and newly explicit premises affect diagnostic counts independently of semantic remediation.
+
+The original historical invocation receipt is unavailable and source-to-distribution equivalence remains unestablished. Runtime reference semantics, residual declaration domains and unsupported platform evidence can remain open. Private subjects, raw reports, receipts and proofs stay in their local evidence stores.
+
 ## Partial-source-evidence compatibility correction
 
 This section records the historical compatibility correction. See the
@@ -33,7 +47,7 @@ Original full SW-118 audit/timeout artifacts and mandatory historical Kit reconc
 - Historical record (Latest release as of 2026-11-14): v0.10.0 (2026-11-14); source tag c4b72e1e22c0babddcba752dfd605a41a21a45af. The following dated registry observations remain historical.
 - Historical verified registry package: **0.9.7**; registry version/latest tag checked 2026-11-14 (publication date 2026-11-09). The 2026-11-05 v0.9.6 npm/GitHub Release observation and 2026-10-28 v0.9.5 pre-preparation registry snapshot remain historical evidence.
 - Exact implementation candidate `50d1960f4406b5a0f986fe8a9cbdc09e3a8ee05e` passed local and hosted standardized readiness on 2026-10-26. Release preparation is recorded separately; npm reported baseline `0.9.4` and an explicit not-found result for `0.9.5` before the versioned release artifact was prepared.
-- Release documentation and package metadata represent v0.11.1 with the exact Kit 1.16.1 production dependency.
+- The latest npm package and GitHub Release are v0.11.1, which ships with exact Kit 1.16.1. The development checkout retains Lab package metadata 0.11.1 and pins exact Kit 1.16.4 for the unreleased v0.11.2 implementation.
 - Previous release: `v0.9.7`; v0.9.6 preceded it; v0.9.5 preceded it; historical `v0.9.3` added prompt, report, metric, gallery, and comparison improvements.
 - Historical pre-publication registry check on `2026-10-16`: npm reported `0.9.2` as latest before v0.9.3 publication. This dated result is not current publication status; registry publication is established separately through external npm evidence.
 - The final v0.10.0 release documentation superseded the historical v0.9.6 release-document metadata.

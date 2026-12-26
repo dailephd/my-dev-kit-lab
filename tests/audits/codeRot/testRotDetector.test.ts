@@ -192,6 +192,9 @@ describe("TEST_ROT_DETECTOR — missing source imports", () => {
       ctx.sourceFacts = { provider: "kit", files: [observed] } as unknown as AuditDetectorContext["sourceFacts"];
       registerKitDeclarationPredicateEvidence(observed, {
         snapshotId: "e".repeat(64), traversalComplete: true, coverage: { inventoryComplete: true },
+        source: { selectionFingerprint: "f".repeat(64) },
+        producer: { packageName: "@dailephd/my-dev-kit", packageVersion: "1.16.1" },
+        artifactSchemaVersion: "1.2.0", extractorRevision: "source-audit-v1.8.0",
         fileEvidence: new Map([[file, { record: { status: "parsed", contentSha256, capabilities }, facts: [] }]]),
       } as unknown as KitSourceEvidence);
       ctx.kitSourceReader = {

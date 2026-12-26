@@ -46,7 +46,9 @@ Android validation is implemented through `security validate --profile android` 
 
 The generic audit framework provides language-aware `code-rot` detectors for TypeScript/JavaScript, Python, Java, and Kotlin. Its `security` type adapts the standalone validator's results into audit issues while preserving the original `reports/security/` output.
 
-The implemented-unreleased FACTS02 correction qualifies bounded references for each affected predicate. Complete file selection and supported positive evidence can coexist with mandatory gaps. See the [audit evidence boundary](ARCHITECTURE.md#lab-facts-02-extension-boundary).
+Lab 0.11.1 shipped the FACTS02 correction, which qualifies bounded references for each affected predicate. Complete file selection and supported positive evidence can coexist with mandatory gaps. See the [audit evidence boundary](ARCHITECTURE.md#lab-facts-02-extension-boundary).
+
+The checkout retains Lab package metadata 0.11.1. The unreleased Lab 0.11.2 implementation uses managed Kit 1.16.4 for six supplemental proof profiles and reports predicate coverage alongside audit findings. Local acceptance evidence has been collected, and formal qualification of the exact candidate is pending. See [FACTS03 architecture](ARCHITECTURE.md#lab-facts-03-extension) and [audit coverage metrics](METRICS.md#lab-facts-03-audit-predicate-coverage-metrics).
 
 The `--android` extension maps confirmed Android findings through that same adapter and keeps `CandidateEvidence` separate. Audit remains distinct from both experiments and `security:validate`.
 

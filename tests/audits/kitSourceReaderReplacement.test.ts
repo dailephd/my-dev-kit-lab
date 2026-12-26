@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
+import { execFileSync } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -68,14 +69,15 @@ import { renderAuditTextReport } from "../../src/audits/report/renderAuditTextRe
 import { DEFAULT_AUDIT_REGISTRY, type AuditDetector } from "../../src/audits/core/auditRegistry.js";
 import type { SourceFileFacts } from "../../src/audits/core/sourceFacts.js";
 
-const candidate = path.resolve(".my-dev-kit-workflow/tools/v010-lab-kit-gate3/kit-candidate/node_modules/@dailephd/my-dev-kit");
-const candidate03 = path.resolve(".my-dev-kit-workflow/tools/v010-lab-kit-gate4/kit-candidate-03/node_modules/@dailephd/my-dev-kit");
+const historicalRoot = path.dirname(execFileSync("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { encoding: "utf8", windowsHide: true }).trim());
+const candidate = path.resolve(historicalRoot, ".my-dev-kit-workflow/tools/v010-lab-kit-gate3/kit-candidate/node_modules/@dailephd/my-dev-kit");
+const candidate03 = path.resolve(historicalRoot, ".my-dev-kit-workflow/tools/v010-lab-kit-gate4/kit-candidate-03/node_modules/@dailephd/my-dev-kit");
 const historicalCandidate01 = { ...QUALIFIED_KIT_CANDIDATE, artifactSchemaVersion: "1.0.0", extractorRevision: "source-audit-v1.2.0", cliSha256: "df2113290dd0cc64e0505f27a2fbc48678bc54752f7f5953cf48a6bd88e39259" };
 const candidate03Deps = { installedPackageRoot: candidate03, expectation: { ...QUALIFIED_KIT_CANDIDATE, artifactSchemaVersion: "1.0.0",
   cliSha256: "e10d0ec4274681743623a8aabee41d6a68cdb1caf86b14a16a4dafd802808635", extractorRevision: "source-audit-v1.3.0" } };
-const candidate04Deps = { installedPackageRoot: path.resolve(".my-dev-kit-workflow/tools/v010-lab-kit-gate4/kit-candidate-04/node_modules/@dailephd/my-dev-kit"),
+const candidate04Deps = { installedPackageRoot: path.resolve(historicalRoot, ".my-dev-kit-workflow/tools/v010-lab-kit-gate4/kit-candidate-04/node_modules/@dailephd/my-dev-kit"),
   expectation: { ...QUALIFIED_KIT_CANDIDATE, artifactSchemaVersion: "1.0.0", cliSha256: "9c4b4aa51e17d2a3a973cbc320fa45659bea79d831c046226e3adf4eb7717004", extractorRevision: "source-audit-v1.4.0" } };
-const candidate05Deps = { installedPackageRoot: path.resolve(".my-dev-kit-workflow/tools/v010-lab-kit-gate4/kit-candidate-05/node_modules/@dailephd/my-dev-kit"),
+const candidate05Deps = { installedPackageRoot: path.resolve(historicalRoot, ".my-dev-kit-workflow/tools/v010-lab-kit-gate4/kit-candidate-05/node_modules/@dailephd/my-dev-kit"),
   expectation: { ...QUALIFIED_KIT_CANDIDATE, artifactSchemaVersion: "1.1.0", cliSha256: "35dbc49fc91f8c47f1e7cdaf86223414a54517ff25a1a29f87231b2bae3807b8", extractorRevision: "source-audit-v1.5.0" } };
 const owned: string[] = [];
 const onlyCall = ["test", "only"].join(".");
@@ -377,8 +379,11 @@ describe("Candidate 05 owner-authorized requirement witnesses", () => {
         expect(qualifyKitDeclarationPredicate(file)).toBe("UNAVAILABLE");
         return detector.run(ctx);
       } }] });
-    expect(result.exitCode).toBe(0);
-    expect(result.detectorErrors).toEqual([]);
+    expect(result.exitCode).toBe(2);
+    expect(result.coverage).toContainEqual(expect.objectContaining({
+      detectorId: "docs-code-mismatch", predicate: expect.stringContaining("com.example.AbsentWidget"),
+      capability: "declarations", status: "UNAVAILABLE", mandatory: true,
+    }));
     expect(result.issues).toEqual([]);
     expect(result.sourceFacts.warnings.join(" ")).toContain("unmatched claims requiring unavailable evidence are UNAVAILABLE");
     expect(result.sourceFacts.warnings.join(" ")).toContain("Declaration absence inference excluded");
@@ -387,17 +392,26 @@ describe("Candidate 05 owner-authorized requirement witnesses", () => {
     expect(renderAuditTextReport(report)).toContain("Declaration absence inference excluded");
     expect(vi.mocked(readBoundedFileText).mock.calls.filter(args => args[1].endsWith(".java"))).toEqual([]);
     // A different detector keeps its required declaration/import acquisition.
-    await expect(runAudit({ config: config(target), toolRoot: process.cwd(), sourceProviderMode: "kit", kitSourceProviderDependencies: candidate05Deps,
-      registry: DEFAULT_AUDIT_REGISTRY.filter(d => ["docs-code-mismatch", "dead-code-candidate"].includes(d.id)) }))
-      .rejects.toMatchObject({ category: "capability-insufficient" });
-    await expect(runAudit({ config: config(target), toolRoot: process.cwd(), sourceProviderMode: "kit", kitSourceProviderDependencies: candidate05Deps,
+    const combined = await runAudit({ config: config(target), toolRoot: process.cwd(), sourceProviderMode: "kit", kitSourceProviderDependencies: candidate05Deps,
+      registry: DEFAULT_AUDIT_REGISTRY.filter(d => ["docs-code-mismatch", "dead-code-candidate"].includes(d.id)) });
+    expect(combined.exitCode).toBe(2);
+    expect(combined.coverage).toContainEqual(expect.objectContaining({
+      detectorId: "dead-code-candidate", status: "UNAVAILABLE", mandatory: true,
+    }));
+    const unknownKind = await runAudit({ config: config(target), toolRoot: process.cwd(), sourceProviderMode: "kit", kitSourceProviderDependencies: candidate05Deps,
       registry: [{ ...detector, run: ctx => {
         const file = ctx.sourceFacts!.files.find(f => f.relativePath.endsWith("ObservedWidget.java"))!;
         const declaration = file.declarations.find(d => d.name === "ObservedWidget")!;
         declaration.kind = "unknown";
         expect(qualifyKitDeclarationPredicate(file, declaration)).toBe("UNAVAILABLE");
         return detector.run(ctx);
-      } }] })).rejects.toMatchObject({ category: "capability-insufficient" });
+      } }] });
+    expect(unknownKind.exitCode).toBe(2);
+    expect(unknownKind.issues).toEqual([]);
+    expect(unknownKind.coverage).toContainEqual(expect.objectContaining({
+      predicate: "declarations evidence", status: "UNAVAILABLE", mandatory: true,
+      source: { kind: "file", identity: "src/main/java/com/example/ObservedWidget.java" },
+    }));
   }, 120000);
 
   it("keeps complete declaration-name evidence distinct from unavailable script package identity", async () => {
@@ -405,7 +419,11 @@ describe("Candidate 05 owner-authorized requirement witnesses", () => {
       "README.md": "Use `ScriptWidget`, `com.example.ScriptWidget`, and `com.example.AbsentWidget`.\n" });
     const result = await runAudit({ config: config(target), toolRoot: process.cwd(), sourceProviderMode: "kit", kitSourceProviderDependencies: candidate05Deps,
       registry: DEFAULT_AUDIT_REGISTRY.filter(d => d.id === "docs-code-mismatch") });
-    expect(result.detectorErrors).toEqual([]);
+    expect(result.exitCode).toBe(2);
+    expect(result.coverage).toContainEqual(expect.objectContaining({
+      detectorId: "docs-code-mismatch", predicate: expect.stringContaining("com.example.ScriptWidget"),
+      actualStatus: "identity-unavailable", status: "UNAVAILABLE", mandatory: true,
+    }));
     const file = result.sourceFacts.files.find(f => f.relativePath === "src/script.kts")!;
     expect(file.kit?.capabilities).toMatchObject({ declarations: "complete", jvmDeclarations: "unsupported" });
     expect(result.issues.some(i => i.id.endsWith(":com.example.ScriptWidget"))).toBe(false);
@@ -449,7 +467,7 @@ describe("Candidate 05 owner-authorized requirement witnesses", () => {
     const target = project({ "src/main/kotlin/com/example/Types.kt": "package com.example\nobject SingletonWidget {}\n",
       "README.md": "Use `com.example.SingletonWidget`. Use `com.example.AbsentWidget`.\n" });
     const detector = DEFAULT_AUDIT_REGISTRY.find(d => d.id === "docs-code-mismatch")!;
-    await expect(runAudit({ config: config(target), toolRoot: process.cwd(), sourceProviderMode: "kit", kitSourceProviderDependencies: candidate05Deps,
+    const result = runAudit({ config: config(target), toolRoot: process.cwd(), sourceProviderMode: "kit", kitSourceProviderDependencies: candidate05Deps,
       registry: [{ ...detector, run: ctx => {
         const file = ctx.sourceFacts!.files[0];
         const declaration = file.declarations.find(d => d.name === "SingletonWidget")!;
@@ -462,7 +480,17 @@ describe("Candidate 05 owner-authorized requirement witnesses", () => {
         expect(qualifyKitDeclarationPredicate(file, declaration)).toBe("UNAVAILABLE");
         expect(qualifyKitDeclarationPredicate(file)).toBe("UNAVAILABLE");
         return detector.run(ctx);
-      } }] })).rejects.toMatchObject({ category: "capability-insufficient" });
+      } }] });
+    if (fault === "source-identity") {
+      await expect(result).rejects.toMatchObject({ category: "selection-incomplete" });
+    } else {
+      const report = await result;
+      expect(report.exitCode).toBe(2);
+      expect(report.issues).toEqual([]);
+      expect(report.coverage).toContainEqual(expect.objectContaining({
+        predicate: expect.stringContaining("com.example.SingletonWidget"), status: "UNAVAILABLE", mandatory: true,
+      }));
+    }
   }, 120000);
 });
 
@@ -572,15 +600,18 @@ describe("Python dead-code export origin", () => {
 
 describe("dead-code export-count attribution", () => {
   const detector = DEFAULT_AUDIT_REGISTRY.find(({ id }) => id === "dead-code-candidate")!;
-  async function evaluate(file: string, body: string, mutate?: (facts: SourceFileFacts) => void) {
+  async function auditFile(file: string, body: string, mutate?: (facts: SourceFileFacts) => void) {
     const root = project({ [file]: body });
     vi.mocked(readBoundedFileText).mockClear();
-    const result = await runAudit({ config: config(root), toolRoot: process.cwd(), sourceProviderMode: "kit",
+    return runAudit({ config: config(root), toolRoot: process.cwd(), sourceProviderMode: "kit",
       kitSourceProviderDependencies: candidate03Deps, registry: [{ ...detector, run: (ctx) => {
         const facts = ctx.sourceFacts?.files.find(({ relativePath }) => relativePath === file);
         if (facts) mutate?.(facts);
         return detector.run(ctx);
       } }] });
+  }
+  async function evaluate(file: string, body: string, mutate?: (facts: SourceFileFacts) => void) {
+    const result = await auditFile(file, body, mutate);
     expect(result.exitCode).toBe(0);
     expect(result.detectorErrors).toEqual([]);
     expect(vi.mocked(readBoundedFileText).mock.calls.filter((args) => args[1].endsWith(path.extname(file)))).toEqual([]);
@@ -627,11 +658,16 @@ describe("dead-code export-count attribution", () => {
   }, 120000);
 
   it("keeps unsupported language attribution neutral", async () => {
-    const { message } = await evaluate("src/app.ts", "export const evidenceOnly = 1;\n", (facts) => {
+    const result = await auditFile("src/app.ts", "export const evidenceOnly = 1;\n", (facts) => {
       facts.language = "unknown";
     });
-    expect(message).toContain('Source facts for "src/app.ts" (unknown)');
-    expect(message).not.toContain("(typescript)");
+    expect(result.sourceFacts.files.find(file => file.relativePath === "src/app.ts")?.language).toBe("unknown");
+    expect(result.exitCode).toBe(2);
+    expect(result.issues.some(issue => issue.id === "dead-code-candidate:unreferenced-source-file:src/app.ts")).toBe(false);
+    expect(result.coverage).toContainEqual(expect.objectContaining({
+      predicate: "unreferenced-source-file", status: "UNAVAILABLE", mandatory: true,
+      source: { kind: "file", identity: "src/app.ts" },
+    }));
   }, 120000);
 });
 
@@ -680,8 +716,15 @@ describe("unchanged Java dead-code JSON acquisition", () => {
     const root = path.resolve("tests/fixtures/audits/kit-differential-v010/java");
     const calls: string[][] = [], occurrences: KitOccurrence[] = [], inventoryPages: { files?: { path: string; contentSha256: string; status: string }[] }[] = [];
     vi.mocked(readBoundedFileText).mockClear();
+    const detector = DEFAULT_AUDIT_REGISTRY.find(({ id }) => id === "dead-code-candidate")!;
     const result = await runAudit({ config: config(root), toolRoot: process.cwd(), sourceProviderMode: "kit",
-      registry: DEFAULT_AUDIT_REGISTRY.filter(({ id }) => id === "dead-code-candidate"),
+      registry: [{ ...detector, async run(ctx) {
+        // Probe the selected raw file independently of the blocked JVM predicate.
+        for (const anchor of ["from", "payload.json", "require("]) {
+          await ctx.kitSourceReader!.occurrences("tests/fixtures/payload.json", anchor);
+        }
+        return detector.run(ctx);
+      } }],
       kitSourceProviderDependencies: { ...candidate03Deps, runCommand: async (options) => {
         calls.push([...(options.args ?? [])]);
         const result = await runMeasuredCommand(options);
@@ -692,8 +735,14 @@ describe("unchanged Java dead-code JSON acquisition", () => {
         } catch { /* Command validation owns malformed output. */ }
         return result;
       } } });
-    expect(result.exitCode).toBe(0);
-    expect(result.detectorErrors).toEqual([]);
+    expect(result.exitCode).toBe(2);
+    for (const predicate of ["unreferenced-source-file", "possibly-unreferenced-jvm-declaration"]) {
+      expect(result.coverage).toContainEqual(expect.objectContaining({
+        detectorId: "dead-code-candidate", predicate, status: "UNAVAILABLE", mandatory: true,
+        source: { kind: "file", identity: "src/test/java/com/example/AlphaTest.java" },
+        reason: expect.stringContaining("JVM_CANDIDATES_NOT_ENUMERABLE"),
+      }));
+    }
     const index = calls.filter((args) => args.includes("index"));
     expect(index).toHaveLength(1);
     expect(index[0]).toEqual(expect.arrayContaining(["src", "tests/fixtures"]));
@@ -703,9 +752,8 @@ describe("unchanged Java dead-code JSON acquisition", () => {
     expect(raw.map(({ value }) => value).sort()).toEqual(["from", "payload.json", "require("]);
     expect(raw.every(({ complete, truncated }) => complete && !truncated)).toBe(true);
     expect(vi.mocked(readBoundedFileText).mock.calls.filter((args) => args[1].endsWith(".java") || args[1].endsWith("payload.json"))).toEqual([]);
-    // Acquisition succeeds; the existing nested-declaration difference stays visible.
-    expect(result.issues).toHaveLength(6);
-    expect(result.issues.some(({ id }) => id.endsWith(":class:NestedPublicWidget"))).toBe(true);
+    // Raw fixture acquisition cannot close the separately applicable JVM binding domain.
+    expect(result.issues.some(({ id }) => id.includes("unreferenced-java-declaration"))).toBe(false);
   }, 120000);
 });
 
@@ -736,7 +784,7 @@ describe("real installed candidate exact-file reader", () => {
     const imports = facts.files.find((f) => f.relativePath === "tests/check.test.ts")!.imports;
     expect(await reader.importTarget(imports[0]!.provenance!.factId)).toMatchObject({ status: "present", reasonCode: "MULTIPLE_TARGETS_IN_SELECTED_INVENTORY" });
     expect(await reader.importTarget(imports[1]!.provenance!.factId)).toMatchObject({ status: "proven-missing", selectionComplete: true });
-    expect(() => reader.importTarget("invented")).toThrow(/validated fact/);
+    await expect(reader.importTarget("invented")).rejects.toThrow(/validated fact/);
   });
   it("rejects unselected file identities", () => { expect(() => reader.occurrences("src/no.ts", "x")).toThrow(/coverage/); });
   it("does not reuse cache across changed snapshots", async () => {
@@ -810,7 +858,13 @@ describe("detector integration and fatal boundary", () => {
     const root = project({ "src/peer.ts": "export class Peer {}\n", "tests/check.test.ts": 'import "../src/peer";\nimport "../src/missing";\n' });
     const registry = DEFAULT_AUDIT_REGISTRY.filter((d) => d.id === "test-rot");
     const left = await runAudit({ config: config(root), toolRoot: process.cwd(), registry, sourceProviderMode: "kit", kitSourceProviderDependencies: candidate05Deps });
-    await expect(runAudit({ config: config(root), toolRoot: process.cwd(), registry, sourceProviderMode: "kit", kitSourceProviderDependencies: { installedPackageRoot: candidate, expectation: historicalCandidate01 } })).rejects.toThrow(/legacy .mjs\/extensionless/);
+    const historical = await runAudit({ config: config(root), toolRoot: process.cwd(), registry, sourceProviderMode: "kit", kitSourceProviderDependencies: { installedPackageRoot: candidate, expectation: historicalCandidate01 } });
+    expect(historical.exitCode).toBe(2);
+    expect(historical.issues.some(issue => issue.id.includes("missing-source-import"))).toBe(false);
+    expect(historical.coverage).toContainEqual(expect.objectContaining({
+      predicate: "missing-source-import", status: "UNAVAILABLE", mandatory: true,
+      reason: expect.stringContaining("legacy .mjs/extensionless candidate proof"),
+    }));
     expect(left.issues.some((issue) => issue.id.includes("missing-source-import"))).toBe(true);
   }, 120000);
   it("witnesses the real .mjs candidate counterexample without a false missing-source finding", async () => {
@@ -818,7 +872,9 @@ describe("detector integration and fatal boundary", () => {
     const registry = DEFAULT_AUDIT_REGISTRY.filter((d) => d.id === "test-rot");
     const left = await runAudit({ config: config(root), toolRoot: process.cwd(), registry, sourceProviderMode: "kit", kitSourceProviderDependencies: candidate05Deps });
     expect(left.issues).toEqual([]);
-    await expect(runAudit({ config: config(root), toolRoot: process.cwd(), registry, sourceProviderMode: "kit", kitSourceProviderDependencies: { installedPackageRoot: candidate, expectation: historicalCandidate01 } })).rejects.toThrow(/legacy .mjs\/extensionless/);
+    await expect(runAudit({ config: config(root), toolRoot: process.cwd(), registry, sourceProviderMode: "kit", kitSourceProviderDependencies: { installedPackageRoot: candidate, expectation: historicalCandidate01 } })).rejects.toMatchObject({
+      category: "capability-insufficient", message: expect.stringContaining("src/peer.mjs"),
+    });
   }, 120000);
   it.each(["tests/test_check.py", "tests/CheckTest.java", "tests/CheckTest.kt"])("preserves neutral npm-run policy in %s with CRLF", async (file) => {
     const marker = file.endsWith(".py") ? "#" : "//";
@@ -869,14 +925,22 @@ describe("detector integration and fatal boundary", () => {
     const root = project({ "tests/check.test.ts": '// no fixture\n', "fixtures/payload.json": '{}',
       ...(kind === "unsupported" ? { "tests/data.json": '{}' } : { "tests/many.test.ts": '// payload.json\n'.repeat(201) }) });
     const cfg = normalizeAuditConfig({ target: root, types: "code-rot", include: "tests", failOn: "none" }, process.cwd());
-    await expect(runAudit({ config: cfg, toolRoot: process.cwd(), registry: DEFAULT_AUDIT_REGISTRY.filter((d) => d.id === "dead-code-candidate"),
-      sourceProviderMode: "kit", kitSourceProviderDependencies: { installedPackageRoot: candidate, expectation: historicalCandidate01 } })).rejects.toBeInstanceOf(KitSourceEvidenceAcquisitionError);
+    const audit = runAudit({ config: cfg, toolRoot: process.cwd(), registry: DEFAULT_AUDIT_REGISTRY.filter((d) => d.id === "dead-code-candidate"),
+      sourceProviderMode: "kit", kitSourceProviderDependencies: { installedPackageRoot: candidate, expectation: historicalCandidate01 } });
+    if (kind === "unsupported") {
+      await expect(audit).rejects.toBeInstanceOf(KitSourceEvidenceAcquisitionError);
+    } else {
+      const result = await audit;
+      expect(result.issues.some(issue => issue.id.includes("unreferenced-fixture"))).toBe(false);
+      expect(result.coverage?.some(row => row.predicate === "fixture literal absence payload.json" &&
+        row.status === "QUALIFIED" && row.source.identity === "tests/many.test.ts")).toBe(false);
+    }
   }, 120000);
 });
 
 it("keeps original ambiguous JSON content evidence required with Candidate 02", async () => {
   const root = path.resolve("tests/fixtures/audits/kit-differential-v010/ambiguous");
-  const candidate02 = path.resolve(".my-dev-kit-workflow/tools/v010-lab-kit-gate4/kit-candidate-02/node_modules/@dailephd/my-dev-kit");
+  const candidate02 = path.resolve(historicalRoot, ".my-dev-kit-workflow/tools/v010-lab-kit-gate4/kit-candidate-02/node_modules/@dailephd/my-dev-kit");
   const { QUALIFIED_KIT_CANDIDATE } = await import("../../src/audits/core/kitSourceProvider.js");
   const registry = DEFAULT_AUDIT_REGISTRY.filter((d) => d.id === "test-rot");
   const legacy = await runAudit({ config: config(root), toolRoot: process.cwd(), registry, sourceProviderMode: "kit", kitSourceProviderDependencies: candidate05Deps });
@@ -888,7 +952,7 @@ it("keeps original ambiguous JSON content evidence required with Candidate 02", 
 
 it("consumes mixed Candidate 02 import proofs without a JSON fixture", async () => {
   const root = project({ "src/peer.ts": "export const peer = 1;\n", "tests/check.test.ts": 'import "../src/peer";\nimport "../src/absent";\n' });
-  const candidate02 = path.resolve(".my-dev-kit-workflow/tools/v010-lab-kit-gate4/kit-candidate-02/node_modules/@dailephd/my-dev-kit");
+  const candidate02 = path.resolve(historicalRoot, ".my-dev-kit-workflow/tools/v010-lab-kit-gate4/kit-candidate-02/node_modules/@dailephd/my-dev-kit");
   const { QUALIFIED_KIT_CANDIDATE } = await import("../../src/audits/core/kitSourceProvider.js");
   const registry = DEFAULT_AUDIT_REGISTRY.filter((d) => d.id === "test-rot");
   const result = await runAudit({ config: config(root), toolRoot: process.cwd(), registry, sourceProviderMode: "kit", kitSourceProviderDependencies: { installedPackageRoot: candidate02, expectation: { ...historicalCandidate01, cliSha256: "c024614168a747764811926a403fb7e75d32c8b7be77d7a7cba16344d8848c1e" } } });
@@ -898,7 +962,7 @@ it("consumes mixed Candidate 02 import proofs without a JSON fixture", async () 
 it.each([false, true])("qualifies verified producer semantics for peer.mjs Candidate02=%s", async (second) => {
   const root = project({ "src/peer.mjs": "export const peer = 1;\n", "tests/check.test.ts": 'import "../src/peer";\n' });
   const { QUALIFIED_KIT_CANDIDATE } = await import("../../src/audits/core/kitSourceProvider.js");
-  const installedPackageRoot = second ? path.resolve(".my-dev-kit-workflow/tools/v010-lab-kit-gate4/kit-candidate-02/node_modules/@dailephd/my-dev-kit") : candidate;
+  const installedPackageRoot = second ? path.resolve(historicalRoot, ".my-dev-kit-workflow/tools/v010-lab-kit-gate4/kit-candidate-02/node_modules/@dailephd/my-dev-kit") : candidate;
   const deps = { installedPackageRoot, expectation: { ...historicalCandidate01, cliSha256: second ? "c024614168a747764811926a403fb7e75d32c8b7be77d7a7cba16344d8848c1e" : historicalCandidate01.cliSha256 } };
   let reader!: KitSourceReader;
   const facts = await collectKitSourceFacts({ targetRoot: root, inventory: scanProjectInventory(root), requiredCapabilities: [], includeScriptsRoot: true, onReader(value) { reader = value; readers.push(value); } }, deps);
@@ -985,8 +1049,14 @@ describe("Candidate 03 separate proof and JSON raw contracts", () => {
     const { reader, facts } = await selected(root);
     const imp = facts.files.find((f) => f.relativePath === "tests/check.test.ts")!.imports[0]!;
     expect(await reader.importTarget(imp.provenance!.factId)).toMatchObject({ status: "present", candidatePaths: ["src/index.jsx"] });
-    await expect(runAudit({ config: config(root), toolRoot: process.cwd(), registry: DEFAULT_AUDIT_REGISTRY.filter((d) => d.id === "test-rot"),
-      sourceProviderMode: "kit", kitSourceProviderDependencies: candidate03Deps })).rejects.toMatchObject({ category: "capability-insufficient" });
+    const result = await runAudit({ config: config(root), toolRoot: process.cwd(), registry: DEFAULT_AUDIT_REGISTRY.filter((d) => d.id === "test-rot"),
+      sourceProviderMode: "kit", kitSourceProviderDependencies: candidate03Deps });
+    expect(result.exitCode).toBe(2);
+    expect(result.issues).toEqual([]);
+    expect(result.coverage).toContainEqual(expect.objectContaining({
+      predicate: "missing-source-import", status: "UNAVAILABLE", mandatory: true,
+      reason: expect.stringContaining("index.jsx"),
+    }));
   }, 120000);
   it.each(["candidate", "path", "extension", "fact", "snapshot"])("rejects invalid present index %s evidence", async (kind) => {
     const root = path.resolve("tests/fixtures/audits/mixed-language/mixed-ts-js");
@@ -1004,8 +1074,19 @@ describe("Candidate 03 separate proof and JSON raw contracts", () => {
       return { ...result, stdout: JSON.stringify(proof) };
     } };
     vi.mocked(readBoundedFileText).mockClear();
-    await expect(runAudit({ config: config(root), toolRoot: process.cwd(), registry: DEFAULT_AUDIT_REGISTRY.filter((d) => d.id === "test-rot"),
-      sourceProviderMode: "kit", kitSourceProviderDependencies: deps })).rejects.toBeInstanceOf(KitSourceEvidenceAcquisitionError);
+    const audit = runAudit({ config: config(root), toolRoot: process.cwd(), registry: DEFAULT_AUDIT_REGISTRY.filter((d) => d.id === "test-rot"),
+      sourceProviderMode: "kit", kitSourceProviderDependencies: deps });
+    if (kind === "candidate" || kind === "extension") {
+      const result = await audit;
+      expect(result.exitCode).toBe(2);
+      expect(result.issues).toEqual([]);
+      expect(result.coverage).toContainEqual(expect.objectContaining({
+        predicate: "missing-source-import", status: "UNAVAILABLE", mandatory: true,
+        source: { kind: "file", identity: "tests/index.sample.ts" },
+      }));
+    } else {
+      await expect(audit).rejects.toBeInstanceOf(KitSourceEvidenceAcquisitionError);
+    }
     expect(queried).toBe(true);
     expect(vi.mocked(readBoundedFileText).mock.calls.some((call) => call[0] === root)).toBe(false);
   }, 120000);
@@ -1026,7 +1107,7 @@ describe("Candidate 03 separate proof and JSON raw contracts", () => {
     const result = await runAudit({ config: config(root), toolRoot: process.cwd(), registry: DEFAULT_AUDIT_REGISTRY.filter((d) => d.id === "test-rot"), sourceProviderMode: "kit", kitSourceProviderDependencies: candidate03Deps });
     expect(result.issues).toEqual([]); expect(result.exitCode).toBe(0);
   }, 120000);
-  it.each(["matches", "stale", "snapshot", "failed"])("fails closed on JSON %s required evidence", async (kind) => {
+  it.each(["matches", "stale", "snapshot", "failed"])("qualifies exact JSON bytes or fails closed for %s evidence", async (kind) => {
     const root = project({ "tests/check.test.ts": "// no imports\n", "tests/fixtures/payload.json": "{}\n",
     });
     if (kind === "matches") fs.writeFileSync(path.join(root, "tests/fixtures/payload.json"), JSON.stringify("describe".repeat(201)));
@@ -1042,8 +1123,18 @@ describe("Candidate 03 separate proof and JSON raw contracts", () => {
       return runMeasuredCommand(options);
     } };
     vi.mocked(readBoundedFileText).mockClear();
-    await expect(runAudit({ config: config(root), toolRoot: process.cwd(), registry: DEFAULT_AUDIT_REGISTRY.filter((d) => d.id === "test-rot"), sourceProviderMode: "kit", kitSourceProviderDependencies: deps }))
-      .rejects.toMatchObject({ category: kind === "snapshot" ? "snapshot-mismatch" : kind === "failed" ? "subprocess-failed" : kind === "stale" ? "stale-evidence" : "capability-insufficient" });
+    const audit = runAudit({ config: config(root), toolRoot: process.cwd(), registry: DEFAULT_AUDIT_REGISTRY.filter((d) => d.id === "test-rot"), sourceProviderMode: "kit", kitSourceProviderDependencies: deps });
+    if (kind === "matches") {
+      // Truncating a literal inventory does not invalidate independently authenticated whole bytes.
+      const result = await audit;
+      expect(result.exitCode).toBe(0);
+      expect(result.issues).toEqual([]);
+      expect(result.sourceFacts.files.find(file => file.relativePath === "tests/fixtures/payload.json")?.imports).toEqual([]);
+    } else {
+      await expect(audit).rejects.toMatchObject({
+        category: kind === "snapshot" ? "snapshot-mismatch" : kind === "failed" ? "subprocess-failed" : "stale-evidence",
+      });
+    }
     expect(vi.mocked(readBoundedFileText).mock.calls.some((call) => call[0] === root)).toBe(false);
   }, 120000);
   it("does not grant a blanket JSON reader outside selected test content", async () => {
@@ -1054,14 +1145,16 @@ describe("Candidate 03 separate proof and JSON raw contracts", () => {
   }, 120000);
   it("does not treat JSON lexical import candidates as parsed imports", async () => {
     const root = project({ "tests/check.test.ts": "// no imports\n", "tests/fixtures/payload.json": '{"text":"from \\\"../src/absent\\\""}\n' });
-    await expect(runAudit({ config: config(root), toolRoot: process.cwd(), registry: DEFAULT_AUDIT_REGISTRY.filter((d) => d.id === "test-rot"), sourceProviderMode: "kit", kitSourceProviderDependencies: candidate03Deps }))
-      .rejects.toBeInstanceOf(KitSourceEvidenceAcquisitionError);
+    const result = await runAudit({ config: config(root), toolRoot: process.cwd(), registry: DEFAULT_AUDIT_REGISTRY.filter((d) => d.id === "test-rot"), sourceProviderMode: "kit", kitSourceProviderDependencies: candidate03Deps });
+    expect(result.exitCode).toBe(0);
+    expect(result.issues).toEqual([]);
+    expect(result.sourceFacts.files.find(file => file.relativePath === "tests/fixtures/payload.json")?.imports).toEqual([]);
   }, 120000);
 });
 
 // Historical facts are immutable accepted evidence, never an executable provider.
 function historicalAccepted(fixture: string, detectorId: string): Pick<AuditResult, "issues" | "exitCode" | "detectorErrors"> & { sourceFacts: { files: SourceFileFacts[] } } {
- const base = path.resolve(".my-dev-kit-workflow/tmp/v010-lab-kit-gate4/gate4-owner-authorized-closeout/comparisons");
+ const base = path.resolve(historicalRoot, ".my-dev-kit-workflow/tmp/v010-lab-kit-gate4/gate4-owner-authorized-closeout/comparisons");
  const replayBytes = fs.readFileSync(path.join(base,"150-decision-post-closeout-replay.json"));
  const reconciliationBytes = fs.readFileSync(path.join(base,"150-decision-post-closeout-reconciliation.json"));
  expect(createHash("sha256").update(replayBytes).digest("hex")).toBe("e80e53b5afd8975e007e0c104514d4cf5719f0004df14a9323914e0980a48680");

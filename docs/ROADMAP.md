@@ -16,7 +16,7 @@ flowchart LR
   V063 --> V070[v0.7.0] --> V071[v0.7.1] --> V072[v0.7.2]
   V072 --> V080[v0.8.0] --> V081[v0.8.1] --> V082[v0.8.2]
   V082 --> V090[v0.9.0] --> V091[v0.9.1] --> V092[v0.9.2] --> V093[v0.9.3]
-  V093 --> V094[v0.9.4] --> V095[v0.9.5] --> V096[v0.9.6] --> V097[v0.9.7] --> V0100[v0.10.0] --> V0110[v0.11.0] --> V0111[v0.11.1 conditional patch] --> V0120[v0.12.0] --> V0130[v0.13.0]
+  V093 --> V094[v0.9.4] --> V095[v0.9.5] --> V096[v0.9.6] --> V097[v0.9.7] --> V0100[v0.10.0] --> V0110[v0.11.0] --> V0111[v0.11.1 conditional patch] --> V0112[v0.11.2] --> V0120[v0.12.0] --> V0130[v0.13.0]
   V0130 --> V0140[v0.14.0] --> V0150[v0.15.0] --> V0160[v0.16.0] --> V0170[v0.17.0]
   V0170 --> V100[v1.0.0] --> V110[v1.1.0] --> V120[v1.2.0] --> V130[v1.3.0] --> V140[v1.4.0]
   V100 -. deferred .-> PT[Post-v1 / version TBD manual pentest]
@@ -1871,6 +1871,18 @@ Dependencies and exclusions:
 
 * Coordinated producer reservation: Kit v1.16.1 / KIT-FACTS-02. If Kit alone needs correction, qualify consumer dependency migration rather than invent consumer changes. If only Lab needs correction, retain the already qualified producer. If current behavior is sufficient, close the obligation with evidence rather than force a patch. Producer-first publication requires old-reader compatibility; otherwise qualify a dual reader before enabling the new writer. See [coordinated roadmap](https://github.com/dailephd/my-dev-kit/blob/main/docs/ECOSYSTEM_COORDINATED_ROADMAP.md#714-coordinated-source-evidence-corrective-patch--2026-11-25).
 * Preserve v0.12.0 LAB-WEBSEC-01 and later assurance milestones, the v0.19.0 binary/context and Python relative-import allocation, and release-unallocated LAB-A11Y-01. General runtime/build-dependent resolution remains deferred. No target execution or source rewrite, parallel evidence pipeline, version bump, release preparation, merge, tag or publication is authorized by this planning entry.
+
+### v0.11.2 — supplemental source-evidence qualification (LAB-FACTS-03)
+
+Status: **implemented and locally qualified in development**.
+
+* Admit exact Kit v1.16.4 (KIT-FACTS-03), migrate the managed dependency, and qualify the installed package and historical producer compatibility.
+* Acquire supplemental proofs with bounded recovery, independent validation and current-premise revalidation. Normalize predicate-specific evidence and honor consumer applicability and independent ordinary evidence.
+* Qualify dead-code candidate exclusions, test-rot observations and scoped declarations. Preserve independent findings and unresolved mandatory domains.
+* Attribute and reconcile obligations in the native result, then project coverage metrics through the existing JSON and text reports.
+* Measure historical remediation with separate target certification and qualify the current prospective reader and differential verification without rewriting historical evidence.
+
+See the [coordinated roadmap](https://github.com/dailephd/my-dev-kit/blob/main/docs/ECOSYSTEM_COORDINATED_ROADMAP.md) and [local implementation outcomes](CURRENT_STATE.md#v0112-development--lab-facts-03). LAB-WEBSEC-01, later assurance milestones, v0.19.0 binary/context and Python relative imports, and release-unallocated LAB-A11Y-01 retain their existing allocations.
 
 ### v0.12.0 — local web-application security assurance (LAB-WEBSEC-01)
 

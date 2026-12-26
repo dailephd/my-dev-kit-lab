@@ -21,7 +21,11 @@ import type {
   KitRequiredCapabilities,
   KitSourceEvidence,
 } from "./kitSourceEvidence.js";
-import { assertSelectionCoversRequired, hasQualifiedPartialImports, registerKitDeclarationPredicateEvidence } from "./kitSourceEvidence.js";
+import {
+  assertSelectionCoversRequired, authenticateKitDeclarationCandidates, hasQualifiedPartialImports,
+  KitSourceEvidenceAcquisitionError, registerKitDeclarationPredicateEvidence,
+} from "./kitSourceEvidence.js";
+import { isFacts03DeclarationEvidence, type Facts03DeclarationEvidence } from "./kitFacts03Consumer.js";
 
 // ---------------------------------------------------------------------------
 // v0.10.0 Gate 3 -- Kit evidence -> Lab SourceFactsSnapshot adapter.
@@ -393,5 +397,41 @@ export function adaptKitEvidenceToSourceFacts(options: AdaptKitEvidenceOptions):
     filesByParseStatus,
     analyzerDiagnostics,
     warnings: [],
+  };
+}
+
+export type Facts03ScopedDeclarationQualification = {
+  readonly exportedNamedCoverage: Facts03DeclarationEvidence["value"]["proof"]["exportedNamedDeclarations"]["coverage"];
+  readonly scopedWitnesses: readonly DeclarationFact[];
+  readonly authenticatedResidual: readonly DeclarationFact[];
+  readonly unqualifiedResidual: readonly DeclarationFact[];
+  readonly residualDomain: "COMPLETE_BY_ORDINARY_EVIDENCE" | "OPEN";
+};
+
+/** Pass the current reader result and the detector's exact legacy candidates for this file. */
+export function qualifyFacts03ScopedDeclarations(
+  file: SourceFileFacts, evidence: Facts03DeclarationEvidence, candidates: readonly DeclarationFact[],
+): Facts03ScopedDeclarationQualification {
+  if (!isFacts03DeclarationEvidence(evidence)) {
+    throw new KitSourceEvidenceAcquisitionError("invalid-request", "Scoped declarations require an authenticated P04 consumer view.");
+  }
+  const proof = evidence.value.proof;
+  const { matchesScope, authenticated, ordinaryComplete } = authenticateKitDeclarationCandidates(file, candidates, evidence.request, proof);
+  if (!matchesScope) {
+    throw new KitSourceEvidenceAcquisitionError("invalid-request", "P04 does not match the authenticated declaration file and snapshot.");
+  }
+  const witnessIds = new Set(proof.exportedNamedDeclarations.witnessFactIds);
+  const scopedWitnesses: DeclarationFact[] = [];
+  const authenticatedResidual: DeclarationFact[] = [];
+  const unqualifiedResidual: DeclarationFact[] = [];
+  for (const candidate of candidates) {
+    if (!authenticated.has(candidate)) unqualifiedResidual.push(candidate);
+    else if (witnessIds.has(candidate.provenance!.factId)) scopedWitnesses.push(candidate);
+    else authenticatedResidual.push(candidate);
+  }
+  return {
+    exportedNamedCoverage: proof.exportedNamedDeclarations.coverage,
+    scopedWitnesses, authenticatedResidual, unqualifiedResidual,
+    residualDomain: ordinaryComplete && unqualifiedResidual.length === 0 ? "COMPLETE_BY_ORDINARY_EVIDENCE" : "OPEN",
   };
 }

@@ -9,6 +9,8 @@ import { verifyNativeTests, verifyResponsibilityInventory, prospectiveCurrentFin
 // @ts-expect-error Existing source-checkout path authority is plain ESM.
 import { publicTemporaryRoot } from '../../scripts/run-verification-lane.mjs';
 
+
+
 const sha = (b: string | Buffer) => createHash('sha256').update(b).digest('hex');
 const oracle = JSON.parse(fs.readFileSync('tests/fixtures/audits/kitGate4AcceptedBaseline.v010.json', 'utf8'));
 const policy = JSON.parse(fs.readFileSync('tests/fixtures/audits/currentKitAcceptance.v010.json', 'utf8'));
@@ -24,10 +26,13 @@ function nativeFixture() {
 function repository() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'current-kit-gate-')); owned.push(root);
   const put = (file: string, bytes: string | Buffer) => { const p = path.join(root, file); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, bytes); };
-  for (const file of ['package.json', 'package-lock.json', 'scripts/verifyCurrentKitAcceptance.mjs', 'scripts/verify-private-provenance.mjs',
+  for (const file of ['package.json', 'package-lock.json']) put(file, fs.readFileSync(file));
+  for (const file of ['package.json', 'dist/cli.js', 'dist/assets/tree-sitter-rust-orchard.wasm']) {
+    put('node_modules/@dailephd/my-dev-kit/' + file, fs.readFileSync(path.join("node_modules/@dailephd/my-dev-kit", file)));
+  }
+  for (const file of ['scripts/verifyCurrentKitAcceptance.mjs', 'scripts/verify-private-provenance.mjs',
     'tests/fixtures/audits/currentKitAcceptance.v010.json', 'tests/fixtures/audits/kitGate4AcceptedBaseline.v010.json',
-    'node_modules/@dailephd/my-dev-kit/package.json', 'node_modules/@dailephd/my-dev-kit/dist/cli.js', 'node_modules/vitest/dist/cli.js',
-    ...Object.keys(oracle.fixtureFileHashes)]) put(file, fs.readFileSync(file));
+    'node_modules/vitest/dist/cli.js', ...Object.keys(oracle.fixtureFileHashes)]) put(file, fs.readFileSync(file));
   put('dist/fixture.txt', 'fixture build'); put('.gitignore', 'node_modules/\ndist/\n.my-dev-kit-workflow/\n');
   const git = (a: string[]) => execFileSync('git', a, { cwd: root, windowsHide: true, stdio: 'pipe' });
   git(['init', '--quiet']); git(['add', '--', '.gitignore', 'package.json', 'package-lock.json', 'scripts', 'tests']);
@@ -66,9 +71,12 @@ describe('authorized current Kit native semantic verification', () => {
   });
   function expectedCoverage() {
     return [...new Set<string>(oracle.decisions.map((d: any) => d.fixtureRoot))].sort().map(fixtureRoot => {
-      const contract = policy.prospectivePublishedProvider.fixtures.find((row: any) => row.fixtureRoot === fixtureRoot);
-      const gaps = (contract?.gaps ?? []).map((gap: any) => gap.record);
-      return { fixtureRoot, detectors: oracle.decisions.filter((d: any) => d.fixtureRoot === fixtureRoot).map((d: any) => d.detectorId).sort(),
+      const contract = policy.prospectiveFacts03.fixtures.find((row: any) => row.fixtureRoot === fixtureRoot);
+      const snapshotId = 'ab'.repeat(32);
+      const gaps = (contract?.gaps ?? []).map(({ record }: any) => ({
+        ...record, reason: record.reason.replace('<SNAPSHOT>', snapshotId),
+      }));
+      return { fixtureRoot, snapshotId, detectors: oracle.decisions.filter((d: any) => d.fixtureRoot === fixtureRoot).map((d: any) => d.detectorId).sort(),
         detectorErrors: gaps.map((record: any) => ({ id: record.detectorId,
           message: "PARTIAL_COVERAGE UNAVAILABLE: " + record.predicate + "; " + record.source.kind + "=" + record.source.identity +
             "; capability=" + record.capability + "; status=" + record.actualStatus + "; " + record.reason + "; " + record.diagnostic,
@@ -77,7 +85,7 @@ describe('authorized current Kit native semantic verification', () => {
     });
   }
   it('requires all 150 findings and authorizes only exact incomplete coverage', () => {
-    const result = { contractId: CURRENT_CONTRACT, provider: policy.prospectivePublishedProvider.provider, decisions: prospectiveCurrentFindings(oracle, policy),
+    const result = { contractId: CURRENT_CONTRACT, provider: policy.prospectiveFacts03.provider, decisions: prospectiveCurrentFindings(oracle, policy),
       coverage: expectedCoverage() };
     expect(verifyCurrentDecisions(result, oracle, policy)).toEqual({ decisions: 150, dispositions: 16, incomparableProfiles: 3 });
     const amended = policy.prospectiveCommentDispositions;
@@ -119,7 +127,7 @@ describe('authorized current Kit native semantic verification', () => {
     const finding = java.normalizedKitFindings.find((row: any) => row.id.includes(':missing-java-source-import:'));
     const proof = { importFactId: finding.evidence[0].message.match(/Import fact: ([^;]+);/)[1], snapshotId: 'ab'.repeat(32) };
     const independent = { [java.decisionId]: { [finding.id]: proof } };
-    const result = { contractId: CURRENT_CONTRACT, provider: policy.prospectivePublishedProvider.provider, decisions: structuredClone(decisions),
+    const result = { contractId: CURRENT_CONTRACT, provider: policy.prospectiveFacts03.provider, decisions: structuredClone(decisions),
       coverage: expectedCoverage() };
     const actual = result.decisions.find((row: any) => row.decisionId === java.decisionId).normalizedKitFindings.find((row: any) => row.id === finding.id);
     actual.evidence[0].message = actual.evidence[0].message.replace(/[0-9a-f]{64}\.$/, proof.snapshotId + '.');
@@ -154,7 +162,9 @@ describe('authorized current Kit native semantic verification', () => {
     await expect(bindCurrent(process.cwd(), { contractId: 'LAB-EVIDENCE-01', manifests: [] }, 'unused')).rejects.toThrow('Wrong binding contract');
     await expect(bindCurrent(process.cwd(), { contractId: CURRENT_CONTRACT, manifests: ['same', 'same'] }, 'unused')).rejects.toThrow('Duplicate');
     expect(HISTORICAL_STATE).toEqual({ provenance: 'UNVERIFIED', privateVerification: 'NOT_PASSED', readinessBinding: 'NOT_PASSED' });
+    expect(CURRENT_PROTECTED_TESTS).toContain('tests/audits/kitFacts03CurrentReader.test.ts');
     expect(CURRENT_PROTECTED_TESTS).not.toContain('tests/audits/kitSourceDifferential.test.ts');
+    expect(CURRENT_PROTECTED_TESTS).not.toContain('tests/audits/kitSourceReaderReplacement.test.ts');
   });
   it.each(['candidateSha', 'sourceIdentity', 'packageMetadataSha256', 'kitCliSha256', 'kitProvider', 'kitArchiveIntegrity'])('refuses changed %s binding', async key => {
     const f = repository(), identity = await currentIdentity(f.root);

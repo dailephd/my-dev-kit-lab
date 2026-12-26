@@ -94,6 +94,14 @@ export function ownedDirectory(root, directory) {
   }
   return fs.realpathSync(directory);
 }
+export function currentRuntimeDirectory(authority, fallbackRoot, directory, configured) {
+  if (!configured) return ownedDirectory(fallbackRoot, directory);
+  if (!path.isAbsolute(configured) || path.resolve(configured) !== configured ||
+      !fs.statSync(configured, { throwIfNoEntry: false })?.isDirectory()) {
+    throw new Error('Expected existing canonical project-owned runtime directory');
+  }
+  return ownedDirectory(authority, configured);
+}
 export function verificationOutputDirectory(authority, filename) {
   const directory = path.dirname(path.resolve(filename));
   if (![path.join(authority, '.my-dev-kit-workflow'), path.join(authority, '.my-dev-kit-context')].some(root => {
@@ -114,7 +122,7 @@ export function publicTemporaryRoot(root, platform = process.platform) {
 }
 export function runPublicTests(args = [], root = process.cwd()) {
   const command = [path.join(root, 'node_modules/vitest/vitest.mjs'), 'run', ...PRIVATE_TEST_FILES.flatMap(file => ['--exclude', file]), ...args];
-  console.log('PUBLIC_LANE: current published-provider behavior; private historical authentication is a separate MANDATORY gate, not executed here.');
+  console.log('PUBLIC_LANE: current regression. Current-product acceptance also requires the SW-121 protected lane. Original historical private verification remains NOT_PASSED.');
   const { before, after, result, inventoryDiagnostic } = observeSourceExecution(root, () => {
     const temp = publicTemporaryRoot(root);
     ownedDirectory(root, path.join(root, '.my-dev-kit-context'));
@@ -141,7 +149,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
     ownedDirectory(root, path.join(root, '.my-dev-kit-context'));
     if (!process.env.GITHUB_ENV) throw new Error('CI environment output missing');
     fs.appendFileSync(process.env.GITHUB_ENV, Object.entries(values).map(([key, value]) => `${key}=${value}`).join('\n') + '\n');
-    console.log('Public prerequisites use physical project-owned paths. Private provenance remains a separate mandatory protected gate.');
+    console.log('Public prerequisites use physical project-owned paths. Current protected verification and historical private provenance retain separate outcomes.');
   } else {
     if (process.argv[2] !== 'public') throw new Error('Expected public verification lane');
     process.exitCode = runPublicTests(process.argv.slice(3));

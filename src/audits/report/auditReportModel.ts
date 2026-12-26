@@ -1,3 +1,4 @@
+import { reconcileAuditCoverage, type AuditCoverageProjection } from "../core/auditCoverage.js";
 import type { AuditResult, AuditDetectorError, AuditSkippedDetector } from "../core/auditRunner.js";
 import type { AuditTarget } from "../core/auditTarget.js";
 import type { AuditIssue } from "../core/auditIssue.js";
@@ -317,6 +318,7 @@ export type AuditReportModel = {
     android: boolean;
   };
   summary: {
+    predicateCoverage: AuditCoverageProjection;
     totalIssues: number;
     issuesBySeverity: Record<AuditSeverity, number>;
     issuesByConfidence: Record<AuditConfidence, number>;
@@ -460,6 +462,9 @@ export function buildAuditReportModel(result: AuditResult, opts: BuildAuditRepor
       failOnBreached: breached,
       finalExitCode: result.exitCode,
       finalVerdictLabel: verdictLabel,
+      predicateCoverage: result.predicateCoverage ?? reconcileAuditCoverage({
+        records: result.coverage, workspace: opts.target.rootPath, actualFindingCount: issues.length,
+      }),
     },
     inventory: summarizeInventory(result.inventory),
     sourceOfTruth: summarizeSourceOfTruth(result.sourceOfTruth),

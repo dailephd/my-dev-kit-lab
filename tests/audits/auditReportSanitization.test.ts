@@ -58,7 +58,13 @@ function hostileDetector(): AuditDetector {
     title: "Hostile detector",
     description: "test",
     supportedIncludeAreas: ["docs"],
-    run: () => [hostileIssue()],
+    run: (context) => {
+      context.reportCoverage?.({ detectorId: "hostile-detector", predicate: "hostile fixture",
+        source: { kind: "file", identity: "some/file.ts" }, capability: "raw-content", actualStatus: "partial",
+        status: "UNAVAILABLE", mandatory: true, diagnostic: ANSI_PAYLOAD + CONTROL_CHAR_PAYLOAD,
+        reason: "bounded coverage diagnostic\n" + FAKE_HEADER_LINE });
+      return [hostileIssue()];
+    },
   };
 }
 
@@ -75,11 +81,12 @@ function fakeTarget(): AuditTarget {
   };
 }
 
-async function buildHostileModel() {
+async function buildHostileModel(hasCoverage = true) {
   const config = normalizeAuditConfig({ failOn: "none" }, toolRoot);
   const detector = hostileDetector();
   const result = await runAudit({ config, toolRoot, target: fakeTarget(), registry: [detector] });
-  return buildAuditReportModel(result, { target: fakeTarget(), registry: [detector] });
+  const input = hasCoverage ? result : { ...result, coverage: undefined, predicateCoverage: undefined };
+  return buildAuditReportModel(input, { target: fakeTarget(), registry: [detector] });
 }
 
 describe("audit report sanitization — text renderer", () => {
@@ -90,6 +97,24 @@ describe("audit report sanitization — text renderer", () => {
     expect(text).not.toContain("\x1b[0m");
     expect(text).not.toContain("\x00");
     expect(text).not.toContain("\x07");
+    expect(text.split(/\r?\n/)).not.toContain(FAKE_HEADER_LINE);
+    expect(text).toContain("Recorded mandatory qualification: 0.0% (0/1)");
+    expect(JSON.parse(renderAuditJsonReport(model)).summary.predicateCoverage).toMatchObject({
+      schemaVersion: "1.0.0",
+      coverageCompletenessStatus: "INCOMPLETE",
+      metrics: { mandatoryGapRecordCount: { count: 1 }, recordedMandatoryQualificationRate: { rate: 0 } },
+      records: [{ diagnostic: ANSI_PAYLOAD + CONTROL_CHAR_PAYLOAD, obligationId: null }],
+    });
+  });
+
+  it("renders unavailable coverage consistently for results predating native coverage", async () => {
+    const model = await buildHostileModel(false);
+    expect(renderAuditTextReport(model)).toContain("Recorded mandatory qualification: unavailable (Coverage records were not supplied.)");
+    expect(JSON.parse(renderAuditJsonReport(model)).summary.predicateCoverage).toMatchObject({
+      availability: "unavailable", coverageCompletenessStatus: "UNAVAILABLE",
+      metrics: { recordedMandatoryQualificationRate: { availability: "unavailable", numerator: null, denominator: null, rate: null },
+        actualFindingCount: { count: 1 } },
+    });
   });
 
   it("bounds excerpt length in text output", async () => {

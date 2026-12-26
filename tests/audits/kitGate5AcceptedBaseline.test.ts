@@ -6,7 +6,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { runAudit } from "../../src/audits/core/auditRunner.js";
 import { normalizeAuditConfig } from "../../src/audits/core/auditConfig.js";
 import { DEFAULT_AUDIT_REGISTRY } from "../../src/audits/core/auditRegistry.js";
-import { resolveQualifiedKitArchive, QUALIFIED_CURRENT_PUBLISHED_KIT, QUALIFIED_SW123_P6_R2_KIT, type KitCandidateExpectation } from "../../src/audits/core/kitSourceProvider.js";
+import { resolveInstalledKitPackage, resolveQualifiedKitArchive, FACTS03_PUBLISHED_KIT, QUALIFIED_SW123_P6_R2_KIT, type KitCandidateExpectation } from "../../src/audits/core/kitSourceProvider.js";
 import { execFileSync } from "node:child_process";
 // @ts-expect-error Source-checkout verification is an existing plain ESM owner.
 import { verificationOutputDirectory } from "../../scripts/run-verification-lane.mjs";
@@ -14,6 +14,7 @@ import { verificationOutputDirectory } from "../../scripts/run-verification-lane
 import { CURRENT_CONTRACT, currentProspectiveFixtureRoots, projectJvmSnapshot, prospectiveCurrentFindings, verifyCurrentFixtureCoverage } from "../../scripts/verifyCurrentKitAcceptance.mjs";
 
 const root = process.cwd();
+const checkoutAuthority = path.dirname(execFileSync("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { encoding: "utf8", windowsHide: true }).trim());
 const privateLane = process.env.LAB_VERIFICATION_LANE === "private";
 const task = path.join(root, ".my-dev-kit-workflow/tmp/v010-lab-kit-gate5/gate5-default-cutover");
 const oraclePath = path.join(root, "tests/fixtures/audits/kitGate4AcceptedBaseline.v010.json");
@@ -141,7 +142,7 @@ describe("Gate5 committed accepted oracle", () => {
     validateOracle(oracle);
     for (const [relative, hash] of Object.entries(oracle.fixtureFileHashes)) expect(sha(fs.readFileSync(path.join(root, relative)))).toBe(hash);
     if (privateLane) expect(sha(fs.readFileSync(path.join(candidate, "dist/cli.js")))).toBe(expectation.cliSha256);
-    else expect(sha(fs.readFileSync(path.join(root, "node_modules/@dailephd/my-dev-kit/dist/cli.js")))).toBe(QUALIFIED_CURRENT_PUBLISHED_KIT.cliSha256);
+    else expect(resolveInstalledKitPackage()).toMatchObject({ cliSha256: FACTS03_PUBLISHED_KIT.cliSha256 });
   });
 
   if (privateLane) it("reproduces the accepted Kit findings and exact ledger domain from original evidence", () => {
@@ -174,10 +175,13 @@ describe("Gate5 committed accepted oracle", () => {
 
   it.each(selectedFixtureRoots.flatMap(fixtureRoot => (privateLane ? ["historical"] : p5Root ? ["published", "p5-candidate"] : matrix ? ["qualified-local-matrix"] : ["published"]).map(provider => ({ fixtureRoot, provider }))))("executes ten canonical $provider Kit decisions for $fixtureRoot", async ({ fixtureRoot, provider }) => {
     const base = provider === "p5-candidate" ? path.join(p5Root!, p6Root ? "raw-reader" : "integration-target") : os.tmpdir();
-    assertContainedDirectory(base, p5Root ? p5Authority : root);
+    const relativeToOwnedTemp = path.relative(path.join(checkoutAuthority, ".my-dev-kit-workflow/tmp/f03/b6-r1"), base);
+    const correctionTemp = relativeToOwnedTemp === "" || (!relativeToOwnedTemp.startsWith("..") && !path.isAbsolute(relativeToOwnedTemp));
+    assertContainedDirectory(base, p5Root ? p5Authority : correctionTemp ? checkoutAuthority : root);
     const workspace = fs.mkdtempSync(path.join(base, "gate5-oracle-"));
     const target = path.join(workspace, "target");
     fs.mkdirSync(target);
+    const materialized = new Map<string, string>();
     for (const [relative, hash] of Object.entries(oracle.fixtureFileHashes)) {
       if (!relative.startsWith(fixtureRoot + "/")) continue;
       const bytes = fs.readFileSync(path.join(root, relative));
@@ -185,15 +189,27 @@ describe("Gate5 committed accepted oracle", () => {
       const output = path.join(target, relative.slice(fixtureRoot.length + 1).replace(/\.input$/, ""));
       fs.mkdirSync(path.dirname(output), { recursive: true });
       fs.writeFileSync(output, relative.endsWith(".input") ? JSON.parse(bytes.toString("utf8")) : bytes, { flag: "wx" });
+      materialized.set(path.relative(target, output).replaceAll("\\", "/"), sha(fs.readFileSync(output)));
     }
     const config = normalizeAuditConfig({ target, types: "code-rot", include: "docs,tests,package,architecture,cli", failOn: "none", out: path.join(workspace, "reports") }, root);
     const workDir = provider === "p5-candidate" ? fs.mkdtempSync(path.join(p5Root!, p6Root ? "qualification/oracle-" : "integration-index/oracle-")) : path.join(workspace, "kit");
     const result = await runAudit({ config, toolRoot: root, kitSourceProviderDependencies: {
-      installedPackageRoot: provider === "historical" ? candidate : provider === "p5-candidate" ? p5Package : path.join(root, "node_modules/@dailephd/my-dev-kit"),
-      expectation: provider === "historical" ? expectation : provider === "p5-candidate" ? p5Expectation : QUALIFIED_CURRENT_PUBLISHED_KIT, ...matrix, workDir,
+      ...(provider === "published" ? {} : provider === "historical"
+        ? { installedPackageRoot: candidate, expectation } : { installedPackageRoot: p5Package, expectation: p5Expectation }),
+      ...matrix, workDir,
       // Retain independently inspectable proof bodies for the JVM token verifier.
       ...(jvmFixture(fixtureRoot) && { disableStream: true, disableBatch: true }),
     } });
+    const targetFiles = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true }).flatMap(entry => {
+      const child = path.join(dir, entry.name);
+      if (entry.isDirectory()) return targetFiles(child);
+      expect(entry.isFile(), child).toBe(true);
+      return [child];
+    });
+    expect(new Map(targetFiles(target).map(file => [path.relative(target, file).replaceAll("\\", "/"), sha(fs.readFileSync(file))]))).toEqual(materialized);
+    for (const [relative, digest] of Object.entries(oracle.fixtureFileHashes)) {
+      if (relative.startsWith(fixtureRoot + "/")) expect(sha(fs.readFileSync(path.join(root, relative)))).toBe(digest);
+    }
     if (provider === "p5-candidate") fs.writeFileSync(path.join(p5Output!, path.basename(fixtureRoot) + ".json"), JSON.stringify({ fixtureRoot, workDir, result }, null, 2), { flag: "wx" });
     const findings = result.issues.map(issue => normalize(issue, target)).sort((a, b) => a.id.localeCompare(b.id));
     const jvmDecision = jvmFixture(fixtureRoot) && fixtureRoot + "::test-rot";
@@ -229,7 +245,26 @@ describe("Gate5 committed accepted oracle", () => {
       return;
     }
     if (provider === "published") {
-      const coverage = { fixtureRoot, detectors: DEFAULT_AUDIT_REGISTRY.map(d => d.id).sort(),
+      expect(result.sourceFacts.kitEvidence).toMatchObject({
+        packageVersion: FACTS03_PUBLISHED_KIT.packageVersion, artifactSchemaVersion: FACTS03_PUBLISHED_KIT.artifactSchemaVersion,
+        extractorRevision: FACTS03_PUBLISHED_KIT.extractorRevision, traversalComplete: true,
+      });
+      const snapshotId = result.sourceFacts.kitEvidence!.snapshotId;
+      for (const row of currentPolicy.prospectiveFacts03.ordinaryAbsence.filter((item: { decisionId: string }) => item.decisionId === fixtureRoot + "::test-rot")) {
+        const { origin, specifier, witness } = row;
+        const factId = `audit-fact:${encodeURIComponent(origin)}#import#${witness.line}#0#0`;
+        const span = { producer: "kit", factId, extractionMethod: "typescript-ast", startLine: witness.line,
+          startColumn: 0, endLine: witness.line, endColumn: witness.sourceText.length };
+        expect(result.coverage?.filter(record => record.detectorId === "test-rot" &&
+          record.predicate === "missing-source-import" && record.attribution?.factId === factId)).toEqual([{
+          detectorId: "test-rot", predicate: "missing-source-import", source: { kind: "file", identity: origin },
+          capability: "imports", actualStatus: "missing", status: "FINDING_SUPPORTED", mandatory: true, diagnostic: "",
+          reason: `ordinary-source-reference snapshot ${snapshotId} ${JSON.stringify([factId])} span ${JSON.stringify(span)} "${specifier}"; Qualified missing destination.`,
+          attribution: { reasonCodes: [], predicateId: "missing-source-import", precision: "EXACT_SUBJECT", factId, span,
+            evidenceProfiles: ["ordinary-source-reference"], reasonClass: "APPLICABLE_PHYSICAL_ABSENCE" },
+        }]);
+      }
+      const coverage = { fixtureRoot, snapshotId, detectors: DEFAULT_AUDIT_REGISTRY.map(d => d.id).sort(),
         detectorErrors: result.detectorErrors, skippedDetectors: result.skippedDetectors, exitCode: result.exitCode,
         mandatoryGaps: result.coverage?.filter(row => row.mandatory && ["UNAVAILABLE", "UNDETERMINED"].includes(row.status)) ?? [] };
       verifyCurrentFixtureCoverage(coverage, currentPolicy, fixtureRoot, coverage.detectors);
@@ -288,7 +323,7 @@ afterAll(() => {
   const common = path.resolve(root, execFileSync("git", ["rev-parse", "--git-common-dir"], { encoding: "utf8", windowsHide: true }).trim());
   if (path.basename(common) !== ".git") throw new Error("Unknown current evidence authority");
   verificationOutputDirectory(path.dirname(common), output);
-  fs.writeFileSync(output, JSON.stringify({ contractId: CURRENT_CONTRACT, provider: "published-" + QUALIFIED_CURRENT_PUBLISHED_KIT.packageVersion,
+  fs.writeFileSync(output, JSON.stringify({ contractId: CURRENT_CONTRACT, provider: "published-" + FACTS03_PUBLISHED_KIT.packageVersion,
     decisions: currentCompleted.sort((a, b) => a.decisionId.localeCompare(b.decisionId)), coverage: currentCoverage, jvmProofs: currentJvmProofs }, null, 2) + "\n", { flag: "wx" });
 });
 

@@ -104,6 +104,11 @@ describe("audit JSON report schema stability", () => {
     expect(parsed.detectorErrors[0].message).toContain("PARTIAL_COVERAGE UNAVAILABLE");
     expect(parsed.issues[0].id).toBe("issue-1");
     expect(parsed.summary.finalExitCode).toBe(2);
+    expect(parsed.summary.predicateCoverage).toMatchObject({
+      schemaVersion: "1.0.0", availability: "available", coverageCompletenessStatus: "INCOMPLETE",
+      metrics: { mandatoryGapRecordCount: { count: 1 }, actualFindingCount: { count: 1 } },
+      records: [{ coverageRecordId: expect.stringMatching(/^coverage-record-v1:/), obligationId: null }],
+    });
   });
 
   it("locks the exact top-level key set", async () => {

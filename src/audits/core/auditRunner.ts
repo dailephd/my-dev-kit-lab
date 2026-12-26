@@ -1,3 +1,4 @@
+import { coverageAttributionKey, reconcileAuditCoverage, type AuditCoverageProjection, type CoverageAttribution, type CoverageAuditContext } from "./auditCoverage.js";
 import { observeAuditSource } from "./auditExecutionReceipt.js";
 import type { AuditConfig } from "./auditConfig.js";
 import { calculateAuditExitCode } from "./auditExitCode.js";
@@ -20,6 +21,7 @@ import type { SourceFactsSnapshot } from "./sourceFacts.js";
 import {
   collectKitSourceFacts,
   createNotCollectedSourceFacts,
+  expectsFacts03Producer,
   type KitSourceProviderDependencies,
   type KitSourceReader,
 } from "./kitSourceProvider.js";
@@ -75,6 +77,7 @@ export type AuditResult = {
   detectorErrors: AuditDetectorError[];
   // Always populated by runAudit; optional for historical in-memory fixtures.
   coverage?: AuditPredicateCoverage[];
+  predicateCoverage?: AuditCoverageProjection;
   issueCounts: Record<AuditSeverity, number>;
   exitCode: number;
   exitReason: string;
@@ -206,7 +209,12 @@ export async function runAudit(options: RunAuditOptions): Promise<AuditResult> {
   }
   try {
     const kitRequirement = resolveKitSourceEvidenceRequirement(selected);
-    if (kitRequirement.required && applicable.paths.length > 0) {
+    const facts03PowerShellOrigins = expectsFacts03Producer(options.kitSourceProviderDependencies) &&
+      (config.include.includes("cli") || config.include.includes("architecture") || sourceOfTruth.package !== null)
+      ? applicable.facts03.filter(requirement => requirement.member === "powerShellReferenceOriginProof")
+        .map(requirement => requirement.path)
+      : [];
+    if (kitRequirement.required && (applicable.paths.length > 0 || facts03PowerShellOrigins.length > 0)) {
       // Any acquisition failure propagates as KitSourceEvidenceAcquisitionError
       // (exit 2 via the command boundary, independent of --fail-on). There is
       // no native-analyzer fallback.
@@ -218,6 +226,7 @@ export async function runAudit(options: RunAuditOptions): Promise<AuditResult> {
           deferPartialImports: true,
           includeScriptsRoot: kitRequirement.includeScriptsRoot,
           requiredPaths: applicable.paths,
+          facts03PowerShellOrigins,
           predicateRequirements: applicable.requirements,
           capabilitiesForPath: (filePath) => requiredKitCapabilitiesForPath(applicable.requirements, filePath),
           allowPartialDeclarationsForPath: (filePath) => allowsKitPartialPositiveDeclarations(applicable.requirements, filePath),
@@ -236,22 +245,31 @@ export async function runAudit(options: RunAuditOptions): Promise<AuditResult> {
   const skippedDetectors: AuditSkippedDetector[] = [];
   const detectorErrors: AuditDetectorError[] = [];
   const coverage: AuditPredicateCoverage[] = [];
+  const kit = sourceFacts.kitEvidence;
+  const producer = kitSourceReader?.facts03Producer;
+  const coverageContext: CoverageAuditContext | null = kit ? {
+    packageName: kit.packageName, packageVersion: kit.packageVersion, artifactSchemaVersion: kit.artifactSchemaVersion,
+    extractorRevision: kit.extractorRevision, snapshotId: kit.snapshotId, selectionFingerprint: kit.selectionFingerprint,
+    ...(producer && { archiveSha256: producer.archiveSha256, cliSha256: producer.cliSha256,
+      supplementSchemaVersion: producer.supplementSchemaVersion, pathIdentityProfile: producer.pathIdentityProfile }),
+  } : null;
   const coverageKeys = new Set<string>();
   const reportCoverage = (record: AuditPredicateCoverage) => {
     if (!record.source.identity.trim()) throw new KitSourceEvidenceAcquisitionError("invalid-request", "Predicate coverage requires a file or domain identity.");
     const key = JSON.stringify([record.detectorId, record.predicate, record.source.kind, record.source.identity,
-      record.capability, record.actualStatus, record.status, record.mandatory, record.diagnostic, record.reason, record.proof]);
+      record.capability, record.actualStatus, record.status, record.mandatory, record.diagnostic, record.reason, record.proof,
+      record.attribution && coverageAttributionKey(record, coverageContext)]);
     if (!coverageKeys.has(key)) { coverageKeys.add(key); coverage.push({ ...record, source: { ...record.source } }); }
   };
   const ctx = { target, config, inventory, sourceOfTruth, sourceFacts, kitSourceReader,
     reportCoverage,
-    reportUnavailable: (id: string, predicate: string, filePath: string, reason: string, capability = "imports") => {
+    reportUnavailable: (id: string, predicate: string, filePath: string, reason: string, capability = "imports", attribution?: CoverageAttribution) => {
       const file = sourceFacts.files.find(f => f.relativePath === filePath);
       reportCoverage({ detectorId: id, predicate, source: { kind: "file", identity: filePath }, capability,
         actualStatus: file?.kit?.capabilities[capability] ?? "unavailable",
         status: "UNAVAILABLE", mandatory: true,
         diagnostic: file?.diagnostics.map(d => d.code + ": " + d.message).join("; ") ?? "",
-        reason });
+        reason, attribution });
     } };
 
 
@@ -260,15 +278,16 @@ export async function runAudit(options: RunAuditOptions): Promise<AuditResult> {
   receipt?.setStage("detectors");
   try {
     for (const detector of selected) {
+    const detectorContext = { ...ctx, facts03Requirements: applicable.facts03.filter(r => r.detectorId === detector.id) };
     try {
       if (detector.shouldSkip) {
-        const decision = detector.shouldSkip(ctx);
+        const decision = detector.shouldSkip(detectorContext);
         if (decision.skip) {
           skippedDetectors.push({ id: detector.id, reason: decision.reason });
           continue;
         }
       }
-      const detectorIssues = await detector.run(ctx);
+      const detectorIssues = await detector.run(detectorContext);
       issues.push(...detectorIssues);
     } catch (err) {
       if (err instanceof KitSourceEvidenceAcquisitionError) rethrowWithKitRequirementContext(err, [detector]);
@@ -330,7 +349,12 @@ export async function runAudit(options: RunAuditOptions): Promise<AuditResult> {
     reportCoverage({ detectorId: requirement.detectorId, predicate: `${requirement.capability} evidence`,
       source: { kind: "file", identity: requirement.path }, capability: requirement.capability, actualStatus, status, mandatory,
       diagnostic: file?.diagnostics.map(d => d.code + ": " + d.message).join("; ") ?? "",
-      reason: requirement.reason ?? "Registry source-evidence obligation." });
+      reason: requirement.reason ?? "Registry source-evidence obligation.",
+      attribution: { predicateId: "registry-capability-evidence", precision: "AGGREGATE_SCOPE",
+        aggregateScope: "file-capability", evidenceProfiles: ["ordinary-capability-inventory"],
+        reasonClass: status === "UNDETERMINED" ? "UNDETERMINED_APPLICABILITY" : status === "NOT_APPLICABLE" ? "NOT_APPLICABLE"
+          : status === "UNAVAILABLE" ? actualStatus === "unsupported" ? "UNSUPPORTED_PROFILE_OR_PLATFORM"
+            : "INCOMPLETE_OBSERVATION_INVENTORY" : "OTHER" } });
   }
   for (const record of coverage.filter(c => c.mandatory && (c.status === "UNAVAILABLE" || c.status === "UNDETERMINED"))) {
     detectorErrors.push({ id: record.detectorId, message: `PARTIAL_COVERAGE UNAVAILABLE: ${record.predicate}; ${record.source.kind}=${record.source.identity}; capability=${record.capability}; status=${record.actualStatus}; ${record.reason}; ${record.diagnostic}` });
@@ -359,6 +383,8 @@ export async function runAudit(options: RunAuditOptions): Promise<AuditResult> {
     skippedDetectors,
     detectorErrors,
     coverage,
+    predicateCoverage: reconcileAuditCoverage({ records: coverage, context: coverageContext, workspace: target.rootPath,
+      detectorIds: selected.map(detector => detector.id), actualFindingCount: issues.length, nativeIncomplete: incomplete }),
     issueCounts,
     exitCode,
     exitReason: reason,
