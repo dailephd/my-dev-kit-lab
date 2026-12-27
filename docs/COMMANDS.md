@@ -891,7 +891,9 @@ Current options:
 | `--retry-of <execution-id>` | Link the new run to an earlier receipt in the same workspace |
 | `--android` | Optional; requires `--types` to include `security` |
 
-Source-dependent selections in published Lab 0.11.1 resolve exact Kit 1.16.1. In the v0.11.2 development checkout, the same command resolves exact Kit 1.16.4 from Lab's dependencies. The existing paired archive/root override admits only independently qualified producer profiles. The checkout and installed CLI share the audit command owner. The supplemental proof requests are internal to the provider.
+Source-dependent selections in published Lab 0.11.1 resolve exact Kit 1.16.1. In the v0.11.2 development checkout, the same command resolves exact Kit 1.16.4 from Lab's dependencies.
+
+The existing `--kit-archive <file>` and `--kit-package-root <directory>` options are required together. The override admits only independently qualified producer profiles and checks the exact archive, canonical installed executable and required members. The corrective local Kit package also reports 1.16.4 and has its own archive and executable identities. The checkout and installed CLI share the audit command owner. The supplemental proof requests are internal to the provider.
 
 For an audit with complete applicable mandatory coverage, exit 0 means the configured finding threshold was not breached and exit 1 means it was breached. Exit 2 means mandatory incomplete coverage or fatal execution or acquisition failure. `--fail-on none` disables the finding threshold while mandatory evidence requirements still apply.
 

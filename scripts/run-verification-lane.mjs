@@ -120,6 +120,37 @@ export function publicTemporaryRoot(root, platform = process.platform) {
   if (Buffer.byteLength(ipc) + 1 > bound) throw new Error('Project path too long for tsx IPC; use a shorter physical checkout');
   return temp;
 }
+
+async function prepareHistoricalCiProducer(root, envFile) {
+  const { QUALIFIED_PUBLISHED_KIT_1_16_1: profile } = await import('../src/audits/core/kitSourceProvider.ts');
+  const { historicalPublishedKit } = await import('../tests/audits/historicalPublishedKit.ts');
+  const directory = ownedDirectory(root, path.join(root, '.my-dev-kit-workflow/tools/ci-kit-1.16.1'));
+  const manifest = path.join(directory, 'package.json');
+  if (!fs.existsSync(manifest)) fs.writeFileSync(manifest, '{"private":true}\n', { flag: 'wx' });
+  const npmArgs = args => {
+    const npm = process.env.npm_execpath;
+    if (!npm) throw new Error('Historical Kit setup requires an npm script environment');
+    return execFileSync(process.execPath, [npm, ...args], { cwd: directory, encoding: 'utf8', windowsHide: true });
+  };
+  const metadata = JSON.parse(npmArgs([
+    'pack', `${profile.packageName}@${profile.packageVersion}`, '--registry=https://registry.npmjs.org',
+    '--ignore-scripts', '--json',
+  ]));
+  const packed = Array.isArray(metadata) ? metadata[0] : metadata[profile.packageName];
+  const archive = path.join(directory, 'dailephd-my-dev-kit-1.16.1.tgz');
+  if (packed?.filename !== path.basename(archive) || packed.integrity !== profile.archiveIntegrity ||
+      createHash('sha256').update(fs.readFileSync(archive)).digest('hex') !== profile.archiveSha256) {
+    throw new Error('Historical Kit 1.16.1 registry archive identity mismatch');
+  }
+  npmArgs(['install', '--prefix', directory, '--ignore-scripts', '--no-audit', '--no-fund', archive]);
+  const values = {
+    LAB_HISTORICAL_1_16_1_ARCHIVE: archive,
+    LAB_HISTORICAL_1_16_1_PACKAGE_ROOT: path.join(directory, 'node_modules', profile.packageName),
+  };
+  Object.assign(process.env, values);
+  historicalPublishedKit();
+  fs.appendFileSync(envFile, Object.entries(values).map(([key, value]) => `${key}=${value}`).join('\n') + '\n');
+}
 export function runPublicTests(args = [], root = process.cwd()) {
   const command = [path.join(root, 'node_modules/vitest/vitest.mjs'), 'run', ...PRIVATE_TEST_FILES.flatMap(file => ['--exclude', file]), ...args];
   console.log('PUBLIC_LANE: current regression. Current-product acceptance also requires the SW-121 protected lane. Original historical private verification remains NOT_PASSED.');
@@ -150,6 +181,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
     if (!process.env.GITHUB_ENV) throw new Error('CI environment output missing');
     fs.appendFileSync(process.env.GITHUB_ENV, Object.entries(values).map(([key, value]) => `${key}=${value}`).join('\n') + '\n');
     console.log('Public prerequisites use physical project-owned paths. Current protected verification and historical private provenance retain separate outcomes.');
+  } else if (process.argv[2] === '--prepare-historical-ci') {
+    if (!process.env.GITHUB_ENV) throw new Error('CI environment output missing');
+    await prepareHistoricalCiProducer(fs.realpathSync(process.cwd()), process.env.GITHUB_ENV);
   } else {
     if (process.argv[2] !== 'public') throw new Error('Expected public verification lane');
     process.exitCode = runPublicTests(process.argv.slice(3));

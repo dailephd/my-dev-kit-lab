@@ -4,6 +4,9 @@ All notable changes to my-dev-kit-lab are documented here.
 
 ## [Unreleased]
 
+- Admit a separately authenticated local Kit corrective archive and installation. Validate configured destination families, required premises and witnesses independently, and keep an affected bound open when a physical candidate is outside selection.
+- Update the Vite override to 7.3.8. Hosted validation provisions exact Kit 1.16.1 in an isolated prefix for historical compatibility tests. The normal managed Kit dependency stays at 1.16.4.
+
 - LAB-FACTS-03 qualifies the exact Kit 1.16.4 producer and consumes six supplemental proof profiles through the managed audit.
 - Preserve independent findings and qualified positive observations while reporting unresolved mandatory coverage for dead-code candidates, test rot and duplicate declarations.
 - Add structured predicate coverage to the existing audit report, including obligation and fact attribution, candidate impact and coverage accounting.

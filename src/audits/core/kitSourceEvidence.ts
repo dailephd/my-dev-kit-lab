@@ -2477,7 +2477,8 @@ export function validateFacts03Acquisition(
   try {
     const { origin, fact, page, importProof } = facts03Origin(request, acquisition.ordinary, context.evidence);
     const value = validateFacts03Structure(acquisition.rawSupplement, request, context.evidence,
-      origin, fact, page, context.resolutionPlatform);
+      origin, fact, page, context.resolutionPlatform,
+      "sourceContentSha256" in request.producer ? context.verifyCurrentPremises : undefined);
     if (importProof && value.member === "packageReferenceProof") {
       const proof = value.proof;
       const selected = proof.routes.flatMap(route => route.status === "qualified" && "path" in route &&

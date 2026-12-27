@@ -8,13 +8,13 @@ export function historicalPublishedKit() {
   const expectation = QUALIFIED_PUBLISHED_KIT_1_16_1;
   const archive = process.env.LAB_HISTORICAL_1_16_1_ARCHIVE;
   const installedPackageRoot = process.env.LAB_HISTORICAL_1_16_1_PACKAGE_ROOT;
-  if (Boolean(archive) !== Boolean(installedPackageRoot)) {
+  if (!archive || !installedPackageRoot) {
     throw new Error("Bind both LAB_HISTORICAL_1_16_1_ARCHIVE and LAB_HISTORICAL_1_16_1_PACKAGE_ROOT");
   }
-  if (archive && createHash("sha256").update(fs.readFileSync(archive)).digest("hex") !== expectation.archiveSha256) {
+  if (createHash("sha256").update(fs.readFileSync(archive)).digest("hex") !== expectation.archiveSha256) {
     throw new Error("Historical Kit 1.16.1 archive digest mismatch");
   }
-  const root = installedPackageRoot ?? path.resolve("node_modules/@dailephd/my-dev-kit");
+  const root = path.resolve(installedPackageRoot);
   resolveInstalledKitPackage({ installedPackageRoot: root, expectation });
   return { installedPackageRoot: root, expectation };
 }

@@ -32,7 +32,8 @@ import {
 } from "../../src/audits/core/auditRegistry.js";
 import { runAudit } from "../../src/audits/core/auditRunner.js";
 import { KitSourceEvidenceAcquisitionError } from "../../src/audits/core/kitSourceEvidence.js";
-import { FACTS03_PUBLISHED_KIT, QUALIFIED_CURRENT_PUBLISHED_KIT, QUALIFIED_PUBLISHED_KIT, type KitCommandRunner } from "../../src/audits/core/kitSourceProvider.js";
+import { FACTS03_LOCAL_CORRECTION_KIT, FACTS03_PUBLISHED_KIT, QUALIFIED_CURRENT_PUBLISHED_KIT, QUALIFIED_PUBLISHED_KIT,
+  resolveInstalledKitPackage, resolveQualifiedKitArchive, type KitCommandRunner } from "../../src/audits/core/kitSourceProvider.js";
 import { runAuditCommandFromArgs } from "../../src/commands/runAuditCommand.js";
 import { runMeasuredCommand } from "../../src/core/runMeasuredCommand.js";
 
@@ -95,6 +96,68 @@ function configFor(root: string, failOn = "none") {
 
 beforeEach(() => {
   forceProvider.override = undefined;
+});
+
+// The explicit qualification lane requires the sealed local pair. Ordinary
+// public CI has no access to these implementation-only inputs.
+describe.skipIf(process.env.LAB_FACTS03_LOCAL_PAIR !== "1")("FACTS03 exact local pair", () => {
+  function bindings() {
+    const archive = process.env.LAB_FACTS03_LOCAL_ARCHIVE;
+    const installed = process.env.LAB_FACTS03_LOCAL_PACKAGE_ROOT;
+    if (!archive || !installed) throw new Error("Exact local pair requires both artifact paths.");
+    return { archive, installed, deps: resolveQualifiedKitArchive(archive, installed) };
+  }
+
+  it("authenticates the local archive and canonical members without changing the default", () => {
+    const { archive, installed, deps } = bindings();
+    expect(deps.expectation).toBe(FACTS03_LOCAL_CORRECTION_KIT);
+    expect(resolveInstalledKitPackage().cliSha256).toBe(FACTS03_PUBLISHED_KIT.cliSha256);
+    expect(() => resolveQualifiedKitArchive(archive, CANDIDATE_ROOT)).toThrow(/CLI SHA-256/);
+    const root = tempDir("wrong-local");
+    const impostor = path.join(root, "archive.tgz");
+    fs.writeFileSync(impostor, "not the qualified archive");
+    expect(() => resolveQualifiedKitArchive(impostor, installed)).toThrow(/qualified local archive/);
+    for (const member of ["package.json", "dist/cli.js", "dist/assets/tree-sitter-rust-orchard.wasm"]) {
+      const output = path.join(root, member);
+      fs.mkdirSync(path.dirname(output), { recursive: true });
+      fs.copyFileSync(path.join(installed, member), output);
+    }
+    fs.appendFileSync(path.join(root, "dist/assets/tree-sitter-rust-orchard.wasm"), "changed");
+    expect(() => resolveQualifiedKitArchive(archive, root)).toThrow(/tree-sitter-rust-orchard/);
+    fs.appendFileSync(path.join(root, "dist/cli.js"), "changed");
+    expect(() => resolveQualifiedKitArchive(archive, root)).toThrow(/CLI SHA-256/);
+  });
+
+  it.each(["standalone", "batch", "stream"])("qualifies the configured family and retains an open sibling through %s", async mode => {
+    const { deps } = bindings();
+    const root = fixture({
+      "package.json": '{"name":"fx","type":"module"}',
+      "tsconfig.json": '{"compilerOptions":{"module":"NodeNext","moduleResolution":"NodeNext"}}',
+      "tests/imports.test.ts": [
+        'declare const choice: boolean;',
+        'declare const unresolved: string;',
+        'import(choice ? "../src/peer.js" : unresolved);',
+        'import("../src/other.js");',
+        'import("../src/literal.js");',
+        'import("../src/absent.js");',
+      ].join("\n"),
+      "src/peer.ts": "export const peer = 1;",
+      "src/other.tsx": "export const other = 2;",
+      "src/literal.js": "export const literal = 3;",
+      "src/unreferenced.ts": "export const unreferenced = 4;",
+    });
+    const result = await runAudit({
+      config: { ...configFor(root), include: ["tests", "cli", "package"] }, toolRoot: root,
+      registry: DEFAULT_AUDIT_REGISTRY.filter(d => d.id === "dead-code-candidate" || d.id === "test-rot"),
+      kitSourceProviderDependencies: { ...deps, disableStream: mode !== "stream", disableBatch: mode === "standalone" },
+    });
+    expect(result.predicateCoverage?.context).toMatchObject({ cliSha256: FACTS03_LOCAL_CORRECTION_KIT.cliSha256 });
+    expect(result.exitCode).toBe(2);
+    const evidence = result.coverage!.filter(record => record.attribution?.evidenceProfiles?.includes("P03"));
+    expect(evidence.some(record => record.reason.includes("src/peer.ts"))).toBe(true);
+    expect(evidence.some(record => record.attribution?.boundState === "OPEN")).toBe(true);
+    expect(result.predicateCoverage?.metrics.nativeCoverageRecordCount.count).toBe(result.coverage!.length);
+  }, 120000);
 });
 
 describe("FACTS03 managed published runner", () => {
@@ -823,7 +886,12 @@ describe("FACTS03 managed published runner", () => {
         "scripts/worker.ps1": "# no statements",
         "src/unused.ts": "export const unused = 2;",
       });
-      if (kind === "literal") writeFiles(root, { "scripts/origin.ps1": source.replace("ABSOLUTE_WORKER", path.join(root, "scripts", "worker.ps1")) });
+      if (kind === "literal") {
+        // On POSIX the test targets parser unavailability. An absolute path under
+        // .my-dev-kit-workflow triggers Kit's earlier PowerShell keyword preflight.
+        const worker = process.platform === "win32" ? path.join(root, "scripts", "worker.ps1") : "./worker.ps1";
+        writeFiles(root, { "scripts/origin.ps1": source.replace("ABSOLUTE_WORKER", worker) });
+      }
       const spy = spyRunner();
       const result = await runAudit({ config: { ...configFor(root), include: ["cli", "package"] }, toolRoot: root,
         registry: DEFAULT_AUDIT_REGISTRY.filter(d => d.id === "dead-code-candidate"),

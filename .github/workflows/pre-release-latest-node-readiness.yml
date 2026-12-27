@@ -52,6 +52,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Authenticate and bind historical Kit 1.16.1 for compatibility tests
+        run: npm exec --call "node --import tsx scripts/run-verification-lane.mjs --prepare-historical-ci"
+
       - name: Install Chromium (Ubuntu)
         if: runner.os == 'Linux'
         run: node node_modules/playwright/cli.js install --with-deps chromium

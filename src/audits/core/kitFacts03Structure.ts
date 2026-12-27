@@ -28,7 +28,7 @@ import {
   spanContains, validateKitRelativePath, validateKitImportProof, validateKitOrdinarySourceReference,
   validateSourceReferencePremises,
 } from './kitSourceEvidence.js'
-import type { KitExactSpan as ExactAuditSpan, KitFact, KitFileRecord, KitSourceEvidence } from './kitSourceEvidence.js'
+import type { Facts03ValidationContext, KitExactSpan as ExactAuditSpan, KitFact, KitFileRecord, KitSourceEvidence } from './kitSourceEvidence.js'
 import type { Facts03SupplementRequest } from './kitSourceProvider.js'
 import {
   AUDIT_CONTENT_MAX_BYTES,
@@ -810,6 +810,7 @@ function domainUrlRelativePath(root: string, value: string, platform: 'win32' | 
 /** Verify closed destination evidence against the authenticated expression and inventory. */
 function validateDestinationDomainProof(
   value: unknown, artifact: KitSourceEvidence, file: KitFileRecord, fact: KitFact,
+  verifyConfiguredPremises?: Facts03ValidationContext['verifyCurrentPremises'],
 ): asserts value is DestinationDomainProof {
   const path = '$.destinationDomainProof'
   const proof = requireObj(value, path)
@@ -997,19 +998,36 @@ function validateDestinationDomainProof(
       }
     } else if (destination === 'selected-source') {
       const relative = /^\.\.?\//.test(operandValue)
-      const candidates = relative ? enumerateJsTsCandidatePaths(operandValue, file.path, true) : null
+      let candidates = relative ? enumerateJsTsCandidatePaths(operandValue, file.path, true) : null
       if (!physical.length || premises.get('path\0' + file.path) !== file.contentSha256 ||
           !premiseRefs.some(ref => ref.role === 'config' && (relative || !!exact || ref.state === 'file')) ||
           valueKind === 'physical-path' || (valueKind === 'file-url' && !exact)) fail(path, 'unqualified source route context')
+      if (verifyConfiguredPremises) {
+        if (relative && /[%?#\\\x00-\x20]|\/$/.test(operandValue)) fail(path, 'unsupported relative source spelling')
+        const current = new Map<string, Uint8Array>()
+        verifyConfiguredPremises(premiseRefs.filter(ref => ref.role === 'config' || ref.role === 'package-metadata'),
+          (name, bytes) => current.set(name, bytes))
+        candidates = configuredDestinationCandidates(path, file.path, operandValue, exact, states, current)
+      }
+      let outsideFile = false
       for (const [name, entry] of physicalByPath) {
-        if (/\.d\.[cm]?ts$/i.test(name) || exact && name !== exact || relative && !candidates?.includes(name) ||
+        if (/\.d\.[cm]?ts$/i.test(name) || exact && name !== exact ||
+            (relative || verifyConfiguredPremises) && !candidates?.includes(name) ||
             entry.entryKind !== 'source' || entry.state !== 'file' && entry.state !== 'absent' ||
             entry.selectedInventoryRelation === 'unknown' && inventoryComplete) fail(path, 'invalid source candidate family')
         if (entry.selectedInventoryRelation === 'selected') expectedWitnesses.add(name)
+        else if (entry.state === 'file') outsideFile = true
       }
-      if (relative && !exact && (!candidates || candidates.some(candidate => !physicalByPath.has(candidate) &&
-          states.get('path\0' + candidate) !== 'absent'))) fail(path, 'source route omits an applicable candidate or blocker')
-      routeBound = inventoryComplete && (relative || exact) && !targetPaths.some(entry => !expectedWitnesses.has(entry)) ?
+      if ((relative || verifyConfiguredPremises) && (!candidates ||
+          candidates.some(candidate => !physicalByPath.has(candidate) &&
+            (verifyConfiguredPremises || states.get('path\0' + candidate) !== 'absent')))) {
+        fail(path, 'source route omits an applicable candidate or blocker')
+      }
+      if (verifyConfiguredPremises && !relative && !exact && (outsideFile || !expectedWitnesses.size)) {
+        fail(path, 'mapped route lacks an independently selected witness')
+      }
+      routeBound = inventoryComplete && (!verifyConfiguredPremises || !outsideFile) &&
+        (relative || exact) && !targetPaths.some(entry => !expectedWitnesses.has(entry)) ?
         [...expectedWitnesses].sort() : null
     } else if (destination !== 'unknown' ||
         physical.length && (valueKind !== 'physical-path' || physical.length !== 1 ||
@@ -1322,6 +1340,195 @@ function relativeBase(specifier: string, importingFile: string): string {
   return posix.normalize(posix.join(posix.dirname(importingFile.replaceAll('\\', '/')), specifier.replaceAll('\\', '/')))
 }
 
+function referenceConfigObject(bytes: Uint8Array | undefined, label: string, jsonOnly = false): Obj {
+  if (!bytes) fail(label, 'missing authenticated configuration bytes')
+  let parsed: unknown
+  try {
+    // Configuration admits JSON comments and trailing commas. Preserve strings,
+    // including comment markers and commas used inside a compiler option.
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+    if (jsonOnly) parsed = JSON.parse(text)
+    else {
+      const json = text.replace(/"(?:\\.|[^"\\])*"|\/\/[^\r\n]*|\/\*[^]*?\*\//gu,
+        token => token.startsWith('"') ? token : ' ')
+      parsed = JSON.parse(json.replace(/"(?:\\.|[^"\\])*"|,(?=\s*[}\]])/gu, token => token === ',' ? '' : token))
+    }
+  } catch {
+    fail(label, 'invalid authenticated configuration')
+  }
+  return requireObj(parsed, label)
+}
+
+function configuredDestinationCandidates(
+  label: string, origin: string, operand: string, exact: string | null,
+  states: ReadonlyMap<string, string>, current: ReadonlyMap<string, Uint8Array>,
+): string[] {
+  const relative = exact !== null || /^\.\.?\//.test(operand)
+  const state = (role: string, name: string) => states.get(role + '\0' + name)
+  const absent = (role: string, name: string) => {
+    if (state(role, name) !== 'absent') fail(label, 'missing applicable absence premise: ' + name)
+  }
+  let mappingDirectory = '.'
+  let baseUrl: string | undefined
+  function load(name: string, chain: readonly string[]): Obj {
+    if (chain.length > 8 || chain.includes(name) || state('config', name) !== 'file') {
+      fail(label, 'missing or cyclic configuration premise')
+    }
+    const raw = referenceConfigObject(current.get(name), label)
+    if (raw.references !== undefined) fail(label, 'unsupported configuration references')
+    const own = raw.compilerOptions === undefined ? {} : requireObj(raw.compilerOptions, label)
+    let inheritedOptions: Obj = {}
+    if (raw.extends !== undefined) {
+      if (typeof raw.extends !== 'string' || !/^\.\.?[\\/]/.test(raw.extends)) fail(label, 'unsupported configuration inheritance')
+      let inherited = relativeBase(raw.extends, name)
+      if (inherited === '..' || inherited.startsWith('../') || inherited.toLowerCase().split('/').includes('node_modules')) {
+        fail(label, 'configuration inheritance escapes the supported scope')
+      }
+      if (!posix.extname(inherited)) {
+        absent('config', inherited)
+        inherited += '.json'
+      }
+      inheritedOptions = load(inherited, [...chain, name])
+    }
+    if (own.paths !== undefined) mappingDirectory = posix.dirname(name)
+    if (own.baseUrl !== undefined) {
+      if (typeof own.baseUrl !== 'string' || /^(?:\/|[A-Za-z]:)/.test(own.baseUrl)) fail(label, 'unsupported base URL')
+      baseUrl = relativeBase(own.baseUrl, name)
+    }
+    return { ...inheritedOptions, ...own }
+  }
+  let options: Obj = {}
+  for (let directory = posix.dirname(origin); ; directory = posix.dirname(directory)) {
+    const names = ['tsconfig.json', 'jsconfig.json'].map(name => posix.join(directory, name))
+    if (names.some(name => !['file', 'absent'].includes(state('config', name) ?? ''))) {
+      fail(label, 'missing configuration precedence premise')
+    }
+    const present = names.filter(name => state('config', name) === 'file')
+    if (present.length > 1) fail(label, 'ambiguous configuration premise')
+    if (present.length === 1) {
+      options = load(present[0]!, [])
+      break
+    }
+    if (directory === '.') break
+  }
+  const module = typeof options.module === 'string' ? options.module.toLowerCase() : undefined
+  const resolution = typeof options.moduleResolution === 'string' ? options.moduleResolution.toLowerCase() : undefined
+  const nodeNext = module === 'nodenext' && (resolution === undefined || resolution === 'nodenext')
+  const bundler = resolution === 'bundler' || (resolution === undefined && module === 'preserve')
+  const target = typeof options.target === 'string' ? options.target.toLowerCase() : ''
+  const esModule = /^es(?:6|20(?:1[5-9]|[2-9]\d)|next)$/
+  const neutralOptions = new Set([
+    'paths', 'baseUrl', 'moduleSuffixes', 'moduleResolution', 'target', 'module', 'lib', 'jsx', 'strict',
+    'noEmit', 'skipLibCheck', 'allowJs', 'checkJs', 'esModuleInterop', 'allowSyntheticDefaultImports',
+    'forceConsistentCasingInFileNames', 'isolatedModules', 'verbatimModuleSyntax', 'declaration',
+    'declarationMap', 'sourceMap', 'outDir', 'rootDir', 'incremental', 'noImplicitAny', 'strictNullChecks',
+    'noUnusedLocals', 'noUnusedParameters',
+  ])
+  const profileOptions = bundler ? ['plugins', 'resolveJsonModule', 'noUncheckedIndexedAccess', 'types']
+    : nodeNext ? ['resolveJsonModule', 'types'] : []
+  if (Object.keys(options).some(key => !neutralOptions.has(key) && !profileOptions.includes(key)) ||
+      options.module !== undefined && !/^(?:none|commonjs|amd|umd|system|es6|es2015|es2020|es2022|esnext|node16|node18|node20|nodenext|preserve)$/.test(module ?? '') ||
+      options.moduleResolution !== undefined && resolution === undefined ||
+      options.moduleSuffixes !== undefined && JSON.stringify(options.moduleSuffixes) !== '[""]' ||
+      (bundler ? !(module === 'preserve' || esModule.test(module ?? target)) :
+        !nodeNext && (module === 'nodenext' || module === 'node16' || module === 'node18' || module === 'node20' ||
+          module === 'preserve' || (resolution !== undefined && !['node', 'node10'].includes(resolution))))) {
+    fail(label, 'unsupported selected-source configuration')
+  }
+  const bases: Array<string | null> = relative ? [exact ?? relativeBase(operand, origin)] : []
+  if (!relative) {
+    if (nodeNext || /^[./\\]|^[A-Za-z][A-Za-z0-9+.-]*:/.test(operand)) fail(label, 'unsupported mapped source operand')
+    const paths = options.paths === undefined ? {} : requireObj(options.paths, label)
+    const matches = Object.keys(paths).flatMap(key => {
+      const star = key.indexOf('*')
+      if (star === -1) return key === operand ? [{ key, rank: Infinity, capture: '' }] : []
+      const suffix = key.slice(star + 1)
+      return operand.length >= key.length - 1 && operand.startsWith(key.slice(0, star)) && operand.endsWith(suffix) ?
+        [{ key, rank: star, capture: operand.slice(star, operand.length - suffix.length) }] : []
+    }).sort((a, b) => b.rank - a.rank)
+    const match = matches[0]
+    if (match && match.rank === matches[1]?.rank) fail(label, 'ambiguous source mapping')
+    if (match) {
+      const targets = requireArray(paths[match.key], label)
+      if (!targets.length || targets.length > 32) fail(label, 'invalid source mapping')
+      for (const target of targets) {
+        if (typeof target !== 'string' || !target || /^(?:\/|[A-Za-z]:)/.test(target) ||
+            !baseUrl && !/^\.\.?[\\/]/.test(target) || (target.match(/\*/g)?.length ?? 0) > 1 ||
+            match.rank === Infinity && target.includes('*')) {
+          bases.push(null)
+          break
+        }
+        bases.push(posix.join(baseUrl ?? mappingDirectory, target.replace('*', () => match.capture).replaceAll('\\', '/')))
+      }
+    }
+    if (baseUrl) bases.push(posix.join(baseUrl, operand))
+  }
+  const domain = new Set<string>()
+  for (const base of bases) {
+    if (base === null || base === '..' || base.startsWith('../') || base.toLowerCase().split('/').includes('node_modules')) {
+      fail(label, 'invalid contained source route')
+    }
+    const specifier = './' + posix.relative(posix.dirname(origin), base)
+    const generic = enumerateJsTsCandidatePaths(specifier, origin, true)
+    if (!generic?.length) fail(label, 'unsupported source candidate spelling')
+    const candidates = family(base, generic)
+    for (const candidate of candidates) domain.add(candidate)
+    if (candidates.some(candidate => state('candidate', candidate) === 'file')) break
+  }
+  if (!domain.size) fail(label, 'missing applicable source family')
+  return [...domain]
+
+  function family(base: string, generic: string[]): string[] {
+    const extension = posix.extname(base).toLowerCase()
+    const stem = base.slice(0, base.length - extension.length)
+    const shape = classifyJsTsCandidateShape(base)
+    if (nodeNext) {
+      if (!/\.(?:jsx?|[mc]js)$/.test(base) || options.paths !== undefined || options.baseUrl !== undefined) {
+        fail(label, 'unsupported NodeNext source route')
+      }
+      const scope = packageScopeFromPremises(origin, states, label)
+      if (!/\.m[jt]s$/.test(origin) &&
+          (!/\.[jt]sx?$/.test(origin) || !scope || referenceConfigObject(current.get(scope), label, true).type !== 'module')) {
+        fail(label, 'NodeNext requires an authenticated ESM origin')
+      }
+      if (posix.dirname(base) !== posix.dirname(origin) && packageScopeFromPremises(base, states, label) !== scope) {
+        fail(label, 'NodeNext source route crosses its package scope')
+      }
+    }
+    let candidates = generic
+    const blockers: string[] = []
+    if (shape === 'extensionless' || shape === 'potential-dotted-stem') {
+      blockers.push(...dottedStemCandidates(base, ['.d.ts', '.d.mts', '.d.cts'], ['.d.ts', '.d.mts', '.d.cts']))
+      if (bundler) {
+        const modern = /\.[cm][jt]s$/
+        blockers.push(...candidates.filter(name => modern.test(name)))
+        candidates = candidates.filter(name => !modern.test(name))
+      } else if (!relative && shape === 'potential-dotted-stem') {
+        const modern = /\.(?:mts|cts|mjs)$/
+        blockers.push(...candidates.filter(name => modern.test(name)))
+        candidates = candidates.filter(name => !modern.test(name))
+      }
+    } else if (shape === 'explicit-source-extension') {
+      if (extension === '.js' || extension === '.jsx' || ((nodeNext || bundler) && /^\.[jt]sx?$/.test(extension))) {
+        blockers.push(stem + '.d.ts')
+        if (nodeNext || bundler) candidates = ['.js', '.jsx', '.ts', '.tsx'].map(suffix => stem + suffix)
+      } else if (/^\.[cm][jt]s$/.test(extension)) {
+        const family = extension[1]
+        if (/^\.[cm]js$/.test(extension) || nodeNext || bundler) blockers.push(stem + '.d.' + family + 'ts')
+        if (nodeNext || bundler) candidates = [stem + '.' + family + 'js', stem + '.' + family + 'ts']
+      }
+    }
+    if (exact !== null) candidates = [base]
+    if (!candidates.includes(base)) {
+      if (!['absent', 'directory'].includes(state('path', base) ?? '')) fail(label, 'missing base path blocker')
+      absent('package-metadata', base + '/package.json')
+      blockers.push(...['.json', '.node', '/index.json', '/index.node'].map(suffix => base + suffix))
+    }
+    for (const blocker of blockers) absent('path', blocker)
+    return candidates
+  }
+}
+
 
 function completeSelection(evidence: KitSourceEvidence): boolean {
   const { coverage, inventory, traversalComplete } = evidence
@@ -1340,6 +1547,7 @@ export type Facts03Proof =
 export function validateFacts03Structure(
   raw: unknown, request: Facts03SupplementRequest, evidence: KitSourceEvidence, origin: KitFileRecord,
   fact: KitFact | undefined, pageIdentity: { totalItems: number } | undefined, platform: 'win32' | 'posix',
+  verifyConfiguredPremises?: Facts03ValidationContext['verifyCurrentPremises'],
 ): Facts03Proof {
   const record = requireObj(raw, request.member)
   // All six members share the same maximum wire byte budget. Apply it
@@ -1361,7 +1569,7 @@ export function validateFacts03Structure(
         validateResourceReferenceProof(raw, evidence, origin, fact)
         return { member, proof: raw }
       case 'destinationDomainProof':
-        validateDestinationDomainProof(raw, evidence, origin, fact)
+        validateDestinationDomainProof(raw, evidence, origin, fact, verifyConfiguredPremises)
         return { member, proof: raw }
     }
   }

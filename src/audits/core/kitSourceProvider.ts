@@ -221,6 +221,27 @@ export const FACTS03_PUBLISHED_KIT = Object.freeze({
 
 export const QUALIFIED_CURRENT_PUBLISHED_KIT = FACTS03_PUBLISHED_KIT;
 
+export const FACTS03_LOCAL_CORRECTION_KIT = Object.freeze({
+  packageName: KIT_PACKAGE_NAME,
+  packageVersion: "1.16.4",
+  artifactSchemaVersion: "1.2.0",
+  extractorRevision: "source-audit-v1.9.0",
+  baseCommit: "e174d0fb88f9180be2f4f7578556d6dacfae8cba",
+  sourceContentSha256: "49cedeafbd573daad41b0bac68997f1460189ee542ca975ea373012aa8f74611",
+  archiveIntegrity: "sha512-Y//n+agPfqFliJGhXc6fcwcbBGnsbTNZ0rVecu3FkwEEKSWy43+56BjQdHDBp3bnqUdi9P22WPFzkKjRUByIAg==",
+  archiveSha256: "5921fe240d2cc7868cafdc043801124891766b792e95b06ed1247c15a3612574",
+  cliSha256: "37ec2b5fd4794a90c5c47df3c3daf9f8409f0a462ed16aaba410bde85b9a58c9",
+  supplementSchemaVersion: "1.0.0",
+  pathIdentityProfile: "selected-source-path-v1",
+} satisfies KitCandidateExpectation & Record<string, unknown>);
+
+const FACTS03_PROFILES = [FACTS03_PUBLISHED_KIT, FACTS03_LOCAL_CORRECTION_KIT] as const;
+type Facts03Producer = (typeof FACTS03_PROFILES)[number];
+
+function facts03Profile(cliSha256: string): Facts03Producer | undefined {
+  return FACTS03_PROFILES.find(profile => profile.cliSha256 === cliSha256);
+}
+
 export const FACTS03_SUPPLEMENTS = Object.freeze({
   packageReferenceProof: { capability: "FACTS03-PACKAGE-REFERENCE/1.0.0", selector: "audit-import-target", flag: "--package-reference-proof" },
   resourceReferenceProof: { capability: "FACTS03-RESOURCE-REFERENCE/1.0.0", selector: "audit-import-target", flag: "--resource-reference-proof" },
@@ -237,7 +258,7 @@ export type Facts03SupplementSelection =
   | { member: Exclude<Facts03Member, "packageReferenceProof" | "resourceReferenceProof" | "destinationDomainProof">; path: string };
 
 export type Facts03SupplementRequest = {
-  readonly producer: typeof FACTS03_PUBLISHED_KIT;
+  readonly producer: Facts03Producer;
   readonly snapshotId: string;
   readonly selectionFingerprint: string;
 } & (
@@ -251,8 +272,8 @@ export type Facts03Acquisition =
   | { status: "UNAVAILABLE"; reason: "unsupported-producer"; selection: Facts03SupplementSelection }
   | { status: "UNAVAILABLE"; reason: "unsupported-response" | "missing-standalone-member"; request: Facts03SupplementRequest; ordinary: unknown };
 
-const QUALIFIED_PUBLISHED_KITS = [QUALIFIED_PUBLISHED_KIT_1_16_0, QUALIFIED_PUBLISHED_KIT_1_16_1, FACTS03_PUBLISHED_KIT] as const;
-const QUALIFIED_PUBLISHED_CLI_DIGESTS: readonly string[] = QUALIFIED_PUBLISHED_KITS.map(profile => profile.cliSha256);
+const QUALIFIED_MODERN_KITS = [QUALIFIED_PUBLISHED_KIT_1_16_0, QUALIFIED_PUBLISHED_KIT_1_16_1, ...FACTS03_PROFILES] as const;
+const QUALIFIED_MODERN_CLI_DIGESTS: readonly string[] = QUALIFIED_MODERN_KITS.map(profile => profile.cliSha256);
 
 const QUALIFIED_FACTS02_A5_R1_KIT = Object.freeze({
   packageName: KIT_PACKAGE_NAME,
@@ -383,13 +404,13 @@ export function resolveQualifiedKitArchive(
 ): KitSourceProviderDependencies {
   const digest = sha256Hex(readBoundedFile(qualifiedArchivePath, 2 * 1024 * 1024, "package-identity", "Qualified Kit archive"));
   const facts02 = QUALIFIED_FACTS02_KITS.find(profile => profile.archiveSha256 === digest);
-  const facts03 = digest === FACTS03_PUBLISHED_KIT.archiveSha256 ? FACTS03_PUBLISHED_KIT : undefined;
+  const facts03 = FACTS03_PROFILES.find(profile => profile.archiveSha256 === digest);
   const expectation = facts03 ?? facts02 ?? QUALIFIED_BATCH_ARCHIVES.find(profile => profile.archiveSha256 === digest) ??
     (QUALIFIED_R3_ARCHIVES.some(profile => profile.archiveSha256 === digest) ? QUALIFIED_B3_P1_KIT : undefined);
   if (!expectation) fail("package-identity", "Kit archive SHA-256 does not match a qualified local archive.");
   const installed = resolveInstalledKitPackage({ installedPackageRoot, expectation });
   if (facts02) authenticateFacts02Package(qualifiedArchivePath, installed, facts02);
-  if (facts03) authenticateFacts03Archive(qualifiedArchivePath);
+  if (facts03) authenticateFacts03Archive(qualifiedArchivePath, facts03);
   return { expectation, qualifiedArchivePath, installedPackageRoot };
 }
 
@@ -416,7 +437,7 @@ const SW123_EXACT_KIT_PROFILES = [QUALIFIED_SW123_P6_R2_KIT, QUALIFIED_SW123_P6_
 
 function isProofProfile(expectation: KitCandidateExpectation): boolean {
   return QUALIFIED_FACTS02_KITS.some(profile => matchesExactKitExpectation(expectation, profile)) ||
-    QUALIFIED_PUBLISHED_KITS.some(profile => matchesExactKitExpectation(expectation, profile)) ||
+    QUALIFIED_MODERN_KITS.some(profile => matchesExactKitExpectation(expectation, profile)) ||
     matchesExactKitExpectation(expectation, QUALIFIED_B3_P1_KIT) || QUALIFIED_BATCH_ARCHIVES.some(profile => matchesExactKitExpectation(expectation, profile));
 }
 
@@ -577,20 +598,19 @@ function authenticateFacts02Package(archivePath: string, installed: InstalledKit
   }
 }
 
-function authenticateFacts03Archive(archivePath: string): void {
-  const profile = FACTS03_PUBLISHED_KIT;
-  const archive = readBoundedFile(path.resolve(archivePath), 4 * 1024 * 1024, "package-identity", "FACTS03 published archive");
+function authenticateFacts03Archive(archivePath: string, profile: Facts03Producer): void {
+  const archive = readBoundedFile(path.resolve(archivePath), 4 * 1024 * 1024, "package-identity", "FACTS03 archive");
   if (sha256Hex(archive) !== profile.archiveSha256 ||
       "sha512-" + createHash("sha512").update(archive).digest("base64") !== profile.archiveIntegrity) {
-    fail("package-identity", "Kit archive bytes differ from the exact FACTS03 published identity.");
+    fail("package-identity", "Kit archive bytes differ from the exact FACTS03 producer identity.");
   }
 }
 
-function authenticateFacts03Package(installed: InstalledKitPackage): void {
+function authenticateFacts03Package(installed: InstalledKitPackage, profile: Facts03Producer): void {
   // These runtime member identities were established from the exact published archive.
   // npm consumers install the members without retaining the tarball.
   const members = [
-    { path: "dist/cli.js", size: 2159839, digest: FACTS03_PUBLISHED_KIT.cliSha256 },
+    { path: "dist/cli.js", size: profile === FACTS03_LOCAL_CORRECTION_KIT ? 2160876 : 2159839, digest: profile.cliSha256 },
     { path: "package.json", size: 3215, digest: "a1c32c055467da820836ded968aa6f3cef927f2e0b42a91fd1303c009c79444b" },
     { path: "dist/assets/tree-sitter-rust-orchard.wasm", size: 2014566, digest: "d98c6aa1db69cfd204bf07dfefb2451b987160cbb2db95ddac8ac04b5f1eb1d0" },
   ];
@@ -604,7 +624,7 @@ function authenticateFacts03Package(installed: InstalledKitPackage): void {
     catch { fail("package-identity", `Missing FACTS03 installed member ${member.path}.`); }
     const bytes = readBoundedFile(filename, member.size, "package-identity", `FACTS03 installed member ${member.path}`);
     if (path.relative(filename, physical) !== "" || bytes.length !== member.size || sha256Hex(bytes) !== member.digest) {
-      fail("package-identity", `FACTS03 installed member ${member.path} differs from the published archive.`);
+      fail("package-identity", `FACTS03 installed member ${member.path} differs from the qualified archive.`);
     }
   }
 }
@@ -695,7 +715,7 @@ export function resolveInstalledKitPackage(
   if (managed && !matchesExactKitExpectation(expectation, managed)) {
     fail("package-identity", "Managed Kit requires its exact package, CLI, extractor and selection-schema profile.");
   }
-  const published = QUALIFIED_PUBLISHED_KITS.find(profile => profile.cliSha256 === cliSha256);
+  const published = QUALIFIED_MODERN_KITS.find(profile => profile.cliSha256 === cliSha256);
   if (published) {
     if (expectation.extractorRevision !== published.extractorRevision)
       fail("extractor-mismatch", "Published Kit requires its exact qualified extractor revision.");
@@ -732,7 +752,8 @@ export function resolveInstalledKitPackage(
     packageVersion: expectation.packageVersion,
     cliSha256,
   };
-  if (published === FACTS03_PUBLISHED_KIT) authenticateFacts03Package(installed);
+  const facts03 = facts03Profile(cliSha256);
+  if (facts03) authenticateFacts03Package(installed, facts03);
   return installed;
 }
 
@@ -930,7 +951,7 @@ function runKitQuery(ctx: KitCommandContext, indexDir: string, item: KitBatchSel
 
 function configureKitBatch(ctx: KitCommandContext, deps: KitSourceProviderDependencies,
   identity: { snapshotId: string; selectionFingerprint: string }, indexDir: string): void {
-  if (![QUALIFIED_B5_P1_R6_KIT.cliSha256, QUALIFIED_B5_P1_R7A_KIT.cliSha256, ...QUALIFIED_PUBLISHED_CLI_DIGESTS, ...QUALIFIED_FACTS02_CLI_DIGESTS].includes(ctx.pkg.cliSha256) || deps.disableBatch || !ctx.guard) return;
+  if (![QUALIFIED_B5_P1_R6_KIT.cliSha256, QUALIFIED_B5_P1_R7A_KIT.cliSha256, ...QUALIFIED_MODERN_CLI_DIGESTS, ...QUALIFIED_FACTS02_CLI_DIGESTS].includes(ctx.pkg.cliSha256) || deps.disableBatch || !ctx.guard) return;
   const batchInput = fs.mkdtempSync(path.join(ctx.workDir, "kb-"));
   let next = 0;
   ctx.query = createKitBatchTransport({
@@ -962,7 +983,7 @@ type KitStreamState = { current?: KitStreamTransport };
 
 function configureKitTransport(ctx: KitCommandContext, deps: KitSourceProviderDependencies,
   identity: { snapshotId: string; selectionFingerprint: string }, indexDir: string, state?: KitStreamState): void {
-  if (!state || !ctx.guard || deps.disableStream || ![QUALIFIED_B5_P1_R7A_KIT.cliSha256, ...QUALIFIED_PUBLISHED_CLI_DIGESTS, ...QUALIFIED_FACTS02_CLI_DIGESTS].includes(ctx.pkg.cliSha256)) {
+  if (!state || !ctx.guard || deps.disableStream || ![QUALIFIED_B5_P1_R7A_KIT.cliSha256, ...QUALIFIED_MODERN_CLI_DIGESTS, ...QUALIFIED_FACTS02_CLI_DIGESTS].includes(ctx.pkg.cliSha256)) {
     configureKitBatch(ctx, deps, identity, indexDir);
     return;
   }
@@ -1024,9 +1045,9 @@ export async function acquireKitSourceEvidence(
   workDir: string,
   streamState?: KitStreamState,
 ): Promise<KitSourceEvidence> {
-  const facts03 = pkg.cliSha256 === FACTS03_PUBLISHED_KIT.cliSha256 ? FACTS03_PUBLISHED_KIT : undefined;
+  const facts03 = facts03Profile(pkg.cliSha256);
   if (facts03 && !matchesExactKitExpectation(expectation, facts03)) {
-    fail("package-identity", "FACTS03 requires the exact published qualification profile.");
+    fail("package-identity", "FACTS03 requires the exact producer qualification profile.");
   }
   const proofProfile = pkg.cliSha256 === expectation.cliSha256 && isProofProfile(expectation);
   const modifierProfile = playwrightModifierProfile(pkg, expectation, deps);
@@ -1286,7 +1307,7 @@ export type KitSourceReader = {
   jsTsRelativeImportCandidateProof?: "mjs-extensionless-complete-v1";
   jsonRawLiteralContent?: "selected-test-json-v1";
   snapshotId: string;
-  readonly facts03Producer?: typeof FACTS03_PUBLISHED_KIT;
+  readonly facts03Producer?: Facts03Producer;
   readFacts03Evidence?: (selections: readonly Facts03SupplementSelection[]) => Promise<readonly Facts03ConsumerResult[]>;
   acquireFacts03Supplements?: (selections: readonly Facts03SupplementSelection[]) => Promise<readonly Facts03Acquisition[]>;
   validateFacts03Acquisition?: (selection: Facts03SupplementSelection, acquisition: Facts03Acquisition) => Facts03ValidationResult;
@@ -1369,7 +1390,7 @@ const JSON_RAW_CONTENT_PROFILES: Readonly<Record<string, "selected-test-json-v1"
 // independently qualified selected generated and vendor raw occurrences without changing
 // the public role schema or admitting generated semantic source facts.
 const NON_SEMANTIC_RAW_CONTENT_PROFILES: ReadonlySet<string> = new Set([
-  ...QUALIFIED_PUBLISHED_CLI_DIGESTS,
+  ...QUALIFIED_MODERN_CLI_DIGESTS,
   QUALIFIED_DIRECT_MODIFIER_KIT.cliSha256,
   ...QUALIFIED_FACTS02_CLI_DIGESTS,
   // The exact R3 CLI also returns complete, hash-bound text occurrences
@@ -1459,7 +1480,7 @@ export function assertSourceReferencePremises(
 function createKitSourceReader(evidence: KitSourceEvidence, ctx: KitCommandContext, dispose: () => void | Promise<void>,
   testFiles: ProjectInventorySnapshot["testFiles"], rawSourceFiles: ProjectInventorySnapshot["sourceFiles"],
   inventoryFiles: ProjectInventorySnapshot["files"], qualifiedTestModifierProof: boolean,
-  facts03?: typeof FACTS03_PUBLISHED_KIT, powerShellOrigins: ReadonlySet<string> = new Set()): KitSourceReader {
+  facts03?: Facts03Producer, powerShellOrigins: ReadonlySet<string> = new Set()): KitSourceReader {
   const cache = new Map<string, Promise<KitOccurrence>>();
   // A fresh stream frame is required for repeated predicates, especially
   // import absence, which can change while the origin SHA stays identical.
@@ -1477,7 +1498,7 @@ function createKitSourceReader(evidence: KitSourceEvidence, ctx: KitCommandConte
   const rawTestContents = new Map<string, string | undefined>();
   const testFileByPath = new Map(testFiles.map(file => [file.relativePath, file]));
   const r3 = (ctx.pkg.cliSha256 === QUALIFIED_B3_P1_KIT.cliSha256 ||
-    QUALIFIED_PUBLISHED_CLI_DIGESTS.includes(ctx.pkg.cliSha256) ||
+    QUALIFIED_MODERN_CLI_DIGESTS.includes(ctx.pkg.cliSha256) ||
     QUALIFIED_FACTS02_CLI_DIGESTS.includes(ctx.pkg.cliSha256) ||
     QUALIFIED_BATCH_ARCHIVES.some(profile => profile.cliSha256 === ctx.pkg.cliSha256)) &&
     evidence.artifactSchemaVersion === "1.2.0";
@@ -2182,7 +2203,7 @@ function isKitJsonTestContentPath(filePath: string, qualifiedTsconfigContent: bo
 
 // Selection may use the expected profile. Acquisition still authenticates installed bytes.
 export function expectsFacts03Producer(deps?: KitSourceProviderDependencies): boolean {
-  return matchesExactKitExpectation(deps?.expectation ?? QUALIFIED_CURRENT_PUBLISHED_KIT, FACTS03_PUBLISHED_KIT);
+  return FACTS03_PROFILES.some(profile => matchesExactKitExpectation(deps?.expectation ?? QUALIFIED_CURRENT_PUBLISHED_KIT, profile));
 }
 
 export async function collectKitSourceFacts(
@@ -2194,7 +2215,7 @@ export async function collectKitSourceFacts(
   let readerIssued = false;
   const requiredSet = new Set(request.requiredPaths ?? request.inventory.files.filter(labRequiresKitFacts).map((entry) => entry.relativePath));
   const powerShellOrigins = new Set(request.facts03PowerShellOrigins);
-  if (powerShellOrigins.size && !matchesExactKitExpectation(expectation, FACTS03_PUBLISHED_KIT)) {
+  if (powerShellOrigins.size && !expectsFacts03Producer(deps)) {
     fail("package-identity", "FACTS03 PowerShell selection requires the exact qualified producer.");
   }
   const scriptOrigins = new Set(request.inventory.scriptFiles.filter(entry =>
@@ -2254,15 +2275,18 @@ export async function collectKitSourceFacts(
     archivePath: deps.qualifiedArchivePath ?? null, observedArchive: archive,
   });
   const pkg = resolveInstalledKitPackage({ installedPackageRoot: deps.installedPackageRoot, expectation });
-  const facts03 = pkg.cliSha256 === FACTS03_PUBLISHED_KIT.cliSha256 ? FACTS03_PUBLISHED_KIT : undefined;
+  const facts03 = facts03Profile(pkg.cliSha256);
   if (deps.facts03Qualification &&
-      (!facts03 || deps.facts03Qualification.sourceSha !== facts03.sourceSha ||
+      (facts03 !== FACTS03_PUBLISHED_KIT || deps.facts03Qualification.sourceSha !== facts03.sourceSha ||
         deps.facts03Qualification.sourceTree !== facts03.sourceTree)) {
     fail("package-identity", "FACTS03 development source identity differs from the qualified release tag.");
   }
+  if (facts03 === FACTS03_LOCAL_CORRECTION_KIT && !deps.qualifiedArchivePath) {
+    fail("package-identity", "The local FACTS03 correction requires its paired archive and installed package root.");
+  }
   if (facts03 && deps.qualifiedArchivePath) {
     if (!deps.installedPackageRoot) fail("package-identity", "A FACTS03 archive requires a paired installed package root.");
-    authenticateFacts03Archive(deps.qualifiedArchivePath);
+    authenticateFacts03Archive(deps.qualifiedArchivePath, facts03);
   }
   const facts02 = QUALIFIED_FACTS02_KITS.find(profile => profile.cliSha256 === pkg.cliSha256);
   const managed = facts02 ?? QUALIFIED_BATCH_ARCHIVES.find(profile => profile.cliSha256 === pkg.cliSha256);
@@ -2275,7 +2299,7 @@ export async function collectKitSourceFacts(
     if (!deps.workDir && !deps.receipt) fail("invalid-request", "Managed Kit requires a task-owned work directory or audit receipt.");
     deps = { ...deps, launchGuard: deps.launchGuard ?? createKitLaunchGuard() };
   }
-  if (QUALIFIED_PUBLISHED_CLI_DIGESTS.includes(pkg.cliSha256)) {
+  if (QUALIFIED_MODERN_CLI_DIGESTS.includes(pkg.cliSha256)) {
     deps = { ...deps, launchGuard: deps.launchGuard ?? createKitLaunchGuard() };
   }
   let qualifiedR3Archive: (typeof QUALIFIED_R3_ARCHIVES)[number] | undefined;
@@ -2363,7 +2387,7 @@ export async function collectKitSourceFacts(
     if (expectedSnapshot !== undefined && evidence.snapshotId !== expectedSnapshot)
       fail("stale-evidence", "The acquired whole-project Kit snapshot differs from the frozen replay snapshot.");
     const snapshot = adaptKitEvidenceToSourceFacts({
-      qualifiedDirectModifiers: [QUALIFIED_DIRECT_MODIFIER_KIT, ...QUALIFIED_PUBLISHED_KITS, ...QUALIFIED_FACTS02_KITS].some(profile =>
+      qualifiedDirectModifiers: [QUALIFIED_DIRECT_MODIFIER_KIT, ...QUALIFIED_MODERN_KITS, ...QUALIFIED_FACTS02_KITS].some(profile =>
         pkg.cliSha256 === profile.cliSha256 && matchesExactKitExpectation(expectation, profile)),
       evidence,
       inventory: request.inventory,

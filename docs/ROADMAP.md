@@ -1882,6 +1882,8 @@ Status: **implemented and locally qualified in development**.
 * Attribute and reconcile obligations in the native result, then project coverage metrics through the existing JSON and text reports.
 * Measure historical remediation with separate target certification and qualify the current prospective reader and differential verification without rewriting historical evidence.
 
+The corrective scope adds exact local producer admission, independent configured candidate-family validation, and open bounds for physical competitors outside selection. The installed pair passed implementation qualification. P03 activation requires the corrected independent reader. The completed local-pair self-audit retained native exit 2 for mandatory incomplete coverage. The scope also includes the Vite 7.3.8 override and isolated hosted Kit 1.16.1 historical provisioning.
+
 See the [coordinated roadmap](https://github.com/dailephd/my-dev-kit/blob/main/docs/ECOSYSTEM_COORDINATED_ROADMAP.md) and [local implementation outcomes](CURRENT_STATE.md#v0112-development--lab-facts-03). LAB-WEBSEC-01, later assurance milestones, v0.19.0 binary/context and Python relative imports, and release-unallocated LAB-A11Y-01 retain their existing allocations.
 
 ### v0.12.0 — local web-application security assurance (LAB-WEBSEC-01)
