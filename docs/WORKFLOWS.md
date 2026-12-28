@@ -1256,6 +1256,25 @@ Reuse canonical public and packed executions for readiness and final binding.
 
 At SW-121 authorization the route recorded **BLOCKED_REQUIRED_EVIDENCE**. The [historical v0.11.0 record](CURRENT_STATE.md#v0110-source-evidence-and-current-product-acceptance) records the later pass for that candidate. Each applicable route requires complete public, current-protected, package, native platform and independent binding evidence. The local original historical gate remains available unchanged. Historical provenance stays **UNVERIFIED**; original private verification and original readiness binding stay **NOT_PASSED**. LAB-EVIDENCE-01 adoption does not substitute for this contract. Current acceptance establishes neither Step 5 readiness nor publication authority.
 
+### Formal current public compatibility prerequisites
+
+Use the existing SW-121 collector and independent verifier with a current Lab build. Set the following to absolute physical locations under Lab ownership. Keep authenticated archives and the independently owned installed packages as Tier 2 live inputs. The FACTS02 variables must name the designated physical consumer-copy paths. Keep the original receipt, byte ledgers, custody qualification, consumer manifest and lockfile, installed runtime closure and A5 rejection control available.
+
+| Campaign | Required environment |
+| --- | --- |
+| R3 | `LAB_R3_KIT_ARCHIVE`, `LAB_R3_INSTALLED_KIT` |
+| B5 P1 R7B | `LAB_B5_P1_R7B_KIT_ARCHIVE`, `LAB_B5_P1_R7B_KIT_ROOT` |
+| R8 R6 R2 | `LAB_R8_R6_R2_KIT_ARCHIVE`, `LAB_R8_R6_R2_KIT_PACKAGE` |
+| SW123 P6 R8 | `LAB_SW123_P6_R8_PACKAGE_ROOT` |
+| FACTS02 historical consumer copy | `LAB_FACTS02_KIT_ARCHIVE`, `LAB_FACTS02_KIT_PACKAGE_ROOT` |
+| FACTS03 local correction | `LAB_FACTS03_LOCAL_ARCHIVE`, `LAB_FACTS03_LOCAL_PACKAGE_ROOT`, `LAB_FACTS03_LOCAL_PAIR=1` |
+| FACTS03 baseline | `LAB_FACTS03_KIT_ARCHIVE`, `LAB_FACTS03_KIT_ROOT` |
+| Historical published 1.16.1 | `LAB_HISTORICAL_1_16_1_ARCHIVE`, `LAB_HISTORICAL_1_16_1_PACKAGE_ROOT` |
+
+The collector independently admits the FACTS02 closure before native listing and execution. It checks the exact 21-test FACTS02 responsibility inventory and retains the A5 negative control and its rejection. The independent verifier reopens the actual resource closure. The existing focused public test lane and hosted platform qualification have their own prerequisites. Keep the original SW-121 authorization, oracle, protected fixtures and exact current binding contract. Full current collection and binding on the hardened candidate remain outstanding.
+
+A project can import authenticated archives from another project. Active execution uses its own mutable installation, caches and temporary directories. Retained historical results, byte authentication, independent current verification and historical replay are four distinct retention capabilities.
+
 ## Coordinated product acceptance and target certification
 
 The 2026-11-23 decision supersedes the original requirement for both SW-123
@@ -1311,15 +1330,29 @@ Qualify the actual release-prepared and registry Kit 1.16.1 archive and installe
 
 Decision and execution order
 
-1. Kit corrective implementation and Lab independent-reader implementation passed local qualification. Coordinated documentation and completeness review records those results against their original subjects.
-2. Evaluate the individual exact Kit and Lab candidates, then qualify the coordinated exact local pair. In Lab's pre-upstream-release record, distinguish the normal published Kit 1.16.4 default, its known P03 evidence error, the qualified local corrective override, and dependency on the future registry package. Retain the predecessor failure and the local audit's native incomplete result for applicable gate disposition.
-3. Adjudicate distribution order from compatibility evidence. Published Lab 0.11.1 pins Kit 1.16.1 and does not negotiate P03. Consumers that only request ordinary evidence can be assessed on unchanged ordinary interfaces and their exact pins. Existing P03 readers that reject the corrected family require the corrected reader before activation. These conditions leave publication order dependent on the supported released-reader population and exact-candidate qualification.
-4. Release Kit 1.16.5 once its gates and applicable compatibility requirements are satisfied. Authenticate the actual registry package and installed producer. Migrate Lab's exact dependency and lockfile only against that identity and requalify the final Lab candidate, including normal default acquisition and installed acceptance.
-5. Release Lab 0.11.2 after its final gates. Record post-release closeout separately.
+1. Complete the K1/L1 corrective implementation (complete).
+2. Complete H1–H4 architecture and applicability hardening (complete).
+3. Reconcile final documentation and verify the affected implementation responsibilities (Step 4-R3).
+4. Finalize and freeze all Kit package-producing inputs, including packaged documentation.
+5. Produce and qualify one exact local Kit candidate distribution.
+6. Import the authenticated distribution into independently owned Lab custody.
+7. Bind its exact authorized distribution identity through Lab's producer admission catalog.
+8. Freeze the corresponding Lab candidate.
+9. Run individual readiness and coordinated exact-pair qualification.
+10. Adjudicate release and activation order using the actual release-prepared producer and supported consumer compatibility.
+11. Release Kit 1.16.5 when its applicable gates qualify.
+12. Authenticate Kit 1.16.5 from the registry.
+13. Migrate Lab's exact producer dependency and lockfile, then requalify the final published-default candidate.
+14. Release Lab 0.11.2 after its applicable gates qualify.
+15. Perform post-release closeout separately.
+
+The activation condition is `CONSUMER_FIRST_REQUIRED` for affected readers that negotiate P03 and reject the corrected configured family. Published Lab 0.11.1 pins Kit 1.16.1 and does not negotiate P03. Qualify the actual prepared producer and supported consumer pair before activation and use those results to adjudicate publication order.
+
+Follow the [Kit ecosystem sequence](https://github.com/dailephd/my-dev-kit/blob/main/docs/ECOSYSTEM_COORDINATED_ROADMAP.md#kit-v1165-and-lab-v0112-corrective-sequence). Record exact artifact digests in private qualification evidence. The Lab catalog binding is a separate assignment. Changes to any Kit packaging input after qualification produce a new distribution identity, including changes to packaged documentation. Matching executable or runtime bytes do not authenticate a different archive.
 
 Historical application replays retain their earlier producer and reader identities and uncertified outcomes. Refresh affected P03 premises and bounds, detector attributions and coverage findings on the immutable replay subjects during coordinated qualification.
 
-Use the existing [managed audit options](COMMANDS.md#managed-audit-with-the-qualified-local-kit-producer) for the exact local archive and installed root. The normal default remains Kit 1.16.4. Lab's installed local pair qualified the corrected P03 route. `CONSUMER_FIRST_REQUIRED` applies to readers that negotiate P03 and reject the corrected configured family. The completed local-pair self-audit reports native exit 2 and 2,597 mandatory gaps. Its documents describe the actual limited outcome, with final readiness assessed separately.
+Use the existing [managed audit options](COMMANDS.md#managed-audit-with-the-qualified-local-kit-producer) for the exact local archive and installed root. The normal default remains Kit 1.16.4. The corrective local pair qualified the corrected P03 route. See the [historical local audit and focused results](CURRENT_STATE.md#corrective-implementation-and-local-pair-qualification). The final candidate needs a fresh applicable full audit.
 
 ## LAB-FACTS-03 prospective verification
 

@@ -14,6 +14,7 @@ import {
   QUALIFIED_SW123_P6_R7_KIT,
   collectKitSourceFacts,
   resolveInstalledKitPackage,
+  resolveQualifiedKitArchive,
   selectKitSourceRoots,
   type KitCandidateExpectation,
   type KitCommandRunner,
@@ -1893,3 +1894,45 @@ it("consumes FACTS03 through the managed reader without inheriting legacy extern
     expect(calls.at(-1)).not.toContain("--direct-external-reference-proof");
   } finally { await reader!.dispose(); }
 }, 120000);
+
+describe.skipIf(process.env.LAB_FACTS03_LOCAL_PAIR !== "1")("FACTS03 admitted execution binding", () => {
+  it("qualifies an outside-selection competitor and rejects cross-distribution reuse", async () => {
+    const local = resolveQualifiedKitArchive(process.env.LAB_FACTS03_LOCAL_ARCHIVE!, process.env.LAB_FACTS03_LOCAL_PACKAGE_ROOT!);
+    const project = tempDir("facts03-distribution-binding");
+    writeFiles(project, {
+      "package.json": '{"name":"binding","type":"module"}',
+      "tsconfig.json": '{"compilerOptions":{"module":"NodeNext","moduleResolution":"NodeNext"}}',
+      "src/a.ts": 'export const result = import("../outside.js");',
+      "outside.jsx": 'export const outside = 1;',
+    });
+    const readers: KitSourceReader[] = [];
+    const request = { targetRoot: project, inventory: scanProjectInventory(project), requiredPaths: ["src/a.ts"],
+      requiredCapabilities: [], includeScriptsRoot: false, onReader: (reader: KitSourceReader) => readers.push(reader) };
+    try {
+      for (const deps of [local, {}]) {
+        await collectKitSourceFacts(request, { ...deps, workDir: tempDir("facts03-admitted-work"),
+          disableStream: true, disableBatch: true });
+      }
+      const [corrected, published] = readers as [KitSourceReader, KitSourceReader];
+      const [expression] = await corrected.expressionDomains!("src/a.ts");
+      const selection = { member: "destinationDomainProof", factId: expression!.proof.expressionFactId } as const;
+      const [acquired] = await corrected.acquireFacts03Supplements!([selection]);
+      const validated = corrected.validateFacts03Acquisition!(selection, acquired!);
+      if (validated.status !== "VALIDATED" || validated.value.member !== "destinationDomainProof")
+        throw new Error(JSON.stringify(validated));
+      expect(validated.request.producer.distributionId).toBe(process.env.LAB_FACTS03_FINAL_PAIR === "1"
+        ? "kit-1.16.4-final-implementation" : "kit-1.16.4-original-correction");
+      expect(validated.value.proof.selectedTargetUpperBound).toBeNull();
+      expect(validated.value.proof.alternatives).toEqual(expect.arrayContaining([
+        expect.objectContaining({ physicalEntries: expect.arrayContaining([
+          expect.objectContaining({ path: "outside.jsx", state: "file", selectedInventoryRelation: "outside-selection" }),
+        ]) }),
+      ]));
+      expect(corrected.revalidateFacts03Proof!(selection, validated)).toEqual(validated);
+      expect(() => published.validateFacts03Acquisition!(selection, acquired!)).toThrow(/different admitted reader/);
+      expect(() => published.revalidateFacts03Proof!(selection, validated)).toThrow(/different admitted execution/);
+    } finally {
+      await Promise.all(readers.map(reader => reader.dispose()));
+    }
+  }, 120000);
+});

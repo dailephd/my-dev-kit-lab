@@ -32,6 +32,8 @@ const ORACLE_SHA = 'a30cad80f5de3975cc17d6b804d7aeedccdb3a3d7f412b5950c098a3176f
 const HISTORICAL_PUBLISHED_SCOPE_SHA = 'adc278ddc90b672293fb9b068259de1b7560b98a5951397b23271ec676008992';
 const PUBLISHED_SCOPE_SHA = '3c814531ab533753ad1d6afd4bbad236a7406568f06fac588763951cc8b599e5';
 const FACTS03_SCOPE_SHA = '9227bc8d3e0e38f664ce66b49b59d74dad237f8acac00878e184d0af74d47433';
+const FACTS02_TEST = 'tests/audits/kitFacts02Managed.integration.test.ts';
+const FACTS02_RESPONSIBILITIES = 'f5cb90a88c992bc1028fac66b71715e37342061f2d4d701cc756c78a9c8002a2';
 const SOURCE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const hash = b => createHash('sha256').update(b).digest('hex');
 const stable = v => JSON.stringify(v, (_k, x) => x && !Array.isArray(x) && typeof x === 'object' ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => a.localeCompare(b))) : x);
@@ -122,6 +124,10 @@ function skipAllowed(file, name, platform, lane) {
   return false;
 }
 const relFile = (root, file) => (/^[A-Za-z]:/.test(root) ? path.win32 : path.posix).relative(root, file).replaceAll('\\', '/');
+export function verifyFacts02Responsibilities(listing, root) {
+  const names = listing.filter(test => relFile(root, test.file) === FACTS02_TEST).map(test => test.name).sort();
+  assert(names.length === 21 && hash(stable(names)) === FACTS02_RESPONSIBILITIES, 'Missing or changed required FACTS02 compatibility responsibilities');
+}
 export function verifyResponsibilityInventory(original, independent, root) {
   const keys = rows => rows.map(t => relFile(root, t.file) + '::' + t.name).sort();
   assert(stable(keys(original)) === stable(keys(independent)), 'Stale/filtered responsibility inventory');
@@ -332,14 +338,23 @@ async function invoke(root, output, id, args, env, timeoutMs = 7_200_000, execut
   assert(result.exitCode === 0 && !result.timedOut && !result.outputLimit && result.ok, 'Native process failed: ' + id);
   return summary;
 }
+async function currentPublicResources(root, env) {
+  const authority = repositoryAuthority(root);
+  const inputs = requireCurrentPublicPrerequisites(authority, env);
+  const provider = await import(pathToFileURL(path.join(root, 'dist/src/audits/core/kitSourceProvider.js')).href);
+  const facts02 = provider.authenticateFacts02CurrentResources(authority, inputs.LAB_FACTS02_KIT_ARCHIVE, inputs.LAB_FACTS02_KIT_PACKAGE_ROOT);
+  const compatibility = Object.fromEntries(Object.entries(inputs).map(([name, file]) =>
+    [name, name.endsWith('_ARCHIVE') ? { path: file, sha256: hash(fs.readFileSync(file)) } : { path: file }]));
+  const runtime = Object.fromEntries(['TEMP', 'npm_config_cache', 'PLAYWRIGHT_BROWSERS_PATH'].map(name => [name, fs.realpathSync(env[name])]));
+  return { facts02, compatibility, runtime };
+}
 async function deriveListing(root, output, lane, env, id) {
-  if (lane === 'public') {
-    const common = path.resolve(root, git(root, ['rev-parse', '--git-common-dir']));
-    requireCurrentPublicPrerequisites(path.dirname(common), env);
-  }
+  const publicResources = lane === 'public' ? await currentPublicResources(root, env) : undefined;
   const filename = id + '-listing.json';
   await invoke(root, output, id + '-list', ['node_modules/vitest/vitest.mjs', 'list', ...currentCommand(lane), '--json=' + path.join(output, filename)], env, 300_000);
-  return { file: filename, value: JSON.parse(await read(output, filename)) };
+  const value = JSON.parse(await read(output, filename));
+  if (publicResources) verifyFacts02Responsibilities(value, root);
+  return { file: filename, value, publicResources };
 }
 export async function collectCurrent(root, output, lane) {
   assert(['public', 'protected', 'platform', 'packed'].includes(lane), 'Unknown current lane');
@@ -372,6 +387,10 @@ export async function collectCurrent(root, output, lane) {
       manifest.native = { file: resultFile, sha256: hash(await read(output, resultFile)) };
       manifest.listing = { file: listing.file, sha256: hash(await read(output, listing.file)) };
       manifest.observation = verifyNativeTests(JSON.parse(await read(output, resultFile)), listing.value, root, process.platform, lane);
+      if (listing.publicResources) {
+        assert(stable(await currentPublicResources(root, env)) === stable(listing.publicResources), 'Current public resources changed during native execution');
+        manifest.publicResources = listing.publicResources;
+      }
       if (lane === 'protected') manifest.decisions = { file: 'current-decisions.json', sha256: hash(await read(output, 'current-decisions.json')) };
     } else {
       manifest.invocation = await invoke(root, output, 'packed', ['scripts/verify-packed-package.mjs'], env);
@@ -431,6 +450,11 @@ export async function verifyCurrentLane(root, manifestFile, verifyOutput) {
     const independent = await deriveListing(root, verifyOutput, manifest.lane, env, 'independent');
     verifyResponsibilityInventory(original, independent.value, root);
     observation = verifyNativeTests(native, independent.value, root, manifest.environment.platform, manifest.lane);
+    if (manifest.lane === 'public') {
+      assert(stable(independent.publicResources) === stable(manifest.publicResources) &&
+        stable(await currentPublicResources(root, env)) === stable(independent.publicResources), 'Changed current public resource binding');
+      observation.publicResources = independent.publicResources;
+    }
     if (manifest.lane === 'protected') {
       const decisions = JSON.parse(await nativeBytes(root, directory, manifest.decisions.file, manifest.decisions.sha256));
       const policy = JSON.parse(await read(root, POLICY)), oracle = JSON.parse(await read(root, ORACLE));

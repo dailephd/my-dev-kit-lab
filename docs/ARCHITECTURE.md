@@ -188,7 +188,7 @@ flowchart TD
   Session --> Warm[runMyDevKitRetrievalFromIndex per task, after assertWarmIndexSessionMatchesTarget]
   Raw --> Exec[in-memory execution + bounded warm-index-execution.json]
   Warm --> Exec
-  Exec --> Agent[fakeAgentEvaluation: existing prompts, runAgentPrompt, parser, classifier, scorer]
+  Exec --> Agent[agentEvaluation: existing prompts, runAgentPrompt, parser, classifier, scorer]
   Exec --> Metrics[metrics.ts: calculateWarmIndexMetrics once]
   Agent --> Metrics
   Metrics --> Run[WarmIndexReuseRun: projectExecutions, agentEvidence, warmIndexMetrics, outcome metrics]
@@ -203,7 +203,7 @@ Owners in `src/experiments/plugins/warmIndexReuse/`:
 - `warmIndexSession.ts` — `prepareWarmIndexSession` and `assertWarmIndexSessionMatchesTarget`; a frozen `WarmIndexSession` carries only the index directory, build duration/command, target root, and ordered source roots (plus, in the v0.6.0 implementation, the index snapshot described below).
 - `execution.ts` — `executeWarmIndexReuse`: one index setup attempt per valid project (no per-task re-indexing, no retry), then one raw baseline and one asserted warm retrieval per task, with explicit failed/skipped/partial status.
 - `executionArtifact.ts` — the bounded `warm-index-execution.json` (schema `my-dev-kit-lab-warm-index-execution-v1`) and the bounded project summaries carried on the run.
-- `fakeAgentEvaluation.ts` — one deterministic fake-agent evaluation per task side with context evidence, through the existing prompt generator, `runAgentPrompt`, `parseAgentAnswer`, `classifyAgentRunOutcome`, and `scoreCorrectness`. Only `fake-agent` is used.
+- `agentEvaluation.ts` — bounded fake and supported real-agent campaign evaluation through the existing prompt generator, `runAgentPrompt`, `parseAgentAnswer`, `classifyAgentRunOutcome` and `scoreCorrectness`. The plugin, metrics and public plugin barrel use this owner. `fakeAgentEvaluation.ts` re-exports the compatibility surface and the packed-package verifier requires both files.
 - `metrics.ts` — the single metric owner: availability primitives, direct metrics, amortization, strict-prefix cumulative sums, fake-agent correctness and token metrics, and the generic `ExperimentMetric` mapping.
 - `plugin.ts` — plugin metadata (`experimental`; targets `self`/`external-local`; outputs `json`, `html`, `text`, `plot`, `artifact`; variants `raw-full-file` and `warm-index-reuse`) and assembly of the `WarmIndexReuseRun`.
 
@@ -1391,7 +1391,7 @@ Persistence reserves a new direct child of `<workspace>/lab-output/evidence/`, r
 | v0.5.0 index build / retrieval-from-index lifecycle (released) | `src/evaluation/runMyDevKitRetrieval.ts` (`buildMyDevKitIndex`, `runMyDevKitRetrievalFromIndex`) |
 | v0.5.0 warm index session (released) | `src/experiments/plugins/warmIndexReuse/warmIndexSession.ts` |
 | v0.5.0 warm-index execution and execution artifact (released) | `src/experiments/plugins/warmIndexReuse/execution.ts` / `executionArtifact.ts` |
-| v0.5.0 warm-index fake-agent evaluation (released) | `src/experiments/plugins/warmIndexReuse/fakeAgentEvaluation.ts` |
+| v0.5.0 warm-index fake-agent evaluation (historical release) | Originally `src/experiments/plugins/warmIndexReuse/fakeAgentEvaluation.ts`. Current implementation in `agentEvaluation.ts` with the original path retained as a compatibility shim. |
 | v0.5.0 warm-index metrics (released) | `src/experiments/plugins/warmIndexReuse/metrics.ts` |
 | v0.5.0 warm-index report section (released) | `src/report/experiments/warmIndexReuseReportModel.ts`, `buildWarmIndexReuseReport.ts`, `renderWarmIndexReuseHtml.ts` |
 | v0.5.0 warm-index plot data (released) | `src/plots/buildWarmIndexPlotData.ts` |
@@ -1508,6 +1508,16 @@ General package and package-subpath resolution, arbitrary bundler plugins and pa
 
 ## LAB-FACTS-03 extension
 
+### Producer admission and historical custody
+
+`kitSourceProvider.ts` supplies production distribution and runtime records to `kitProducerAdmission.ts`. Distribution identity authenticates an exact authorized archive. Runtime identity authenticates the executable, required packaged members, applicable dependencies and semantic capabilities. Multiple authorized archives can share one qualified runtime. Admission binds the selected distribution and runtime to the actual physical installation. Matching CLI bytes alone are insufficient to admit an archive.
+
+Paired archive/root admission validates the archive and installed member inventory. The normal published-installation route checks the qualified installed runtime without requiring a tarball. It records the expected distribution separately from a physically observed archive. The immutable admitted producer travels through managed acquisition, reader construction, supplement requests, independent validation, revalidation, normalization and receipt and coverage attribution. FACTS03 does not reselect distribution by CLI digest. Corrected configured P03 behavior uses the qualified runtime capability.
+
+The historical FACTS02 managed route retains `ORIGINAL_RECEIPT_BOUND` with its original physical archive and installed-package paths. `FACTS02-CONSUMER-CUSTODY/1.0.0` adds `QUALIFIED_CONSUMER_COPY` for the designated historical profile and Lab-owned layout. The provider authenticates the original archive and receipt, member and dependency ledgers, consumer manifest and lockfile. It independently inventories the new installation and dependency routes under Node import and require conditions and checks the regenerated observation against the retained custody record. Historical paths in the imported receipt remain provenance. This qualification concerns the new installation and neither changes the original receipt nor recreates its original run or authorship.
+
+### Reader and detector connections
+
 The v0.11.2 development audit resolves published Kit 1.16.4 by default through `kitSourceProvider.ts` or explicitly admits the separately identified local corrective pair. The provider authenticates archive integrity and canonical installed member identities and binds the request to the admitted producer. `kitFacts03Structure.ts` independently checks the configured destination family against authenticated, current configuration and package premises and validates candidate observations, blockers, witnesses and bounds. For the corrective profile, physical presence outside selection keeps the selected destination bound open while independent positive evidence survives. `kitSourceEvidence.ts` authenticates the subject and rechecks the current premises before normalization and detector use. The provider owns the per-audit reader, binds acquisitions to the expected selection, deduplicates queries and recovers missing supplements through bounded requests. A successful batch or stream response alone does not establish completeness. Invalid evidence fails closed and independently qualified ordinary evidence has its own applicability.
 
 `kitFacts03Structure.ts` and `kitFacts03Wire.ts` check proof structure and wire identities. `kitSourceEvidence.ts` validates the evidence independently of transport. The provider revalidates current source premises and `kitFacts03Consumer.ts` supplies predicate-specific normalized evidence. `kitSourceAdapter.ts` and `sourceFacts.ts` carry scoped facts without globally promoting partially covered file records. The registry connects the applicable detector inputs and the runner reconciles mandatory coverage. `auditCoverage.ts` projects the reconciled records for `auditReportModel.ts` and the existing JSON and text renderers. The native exit result accounts for mandatory gaps independently of finding thresholds.
@@ -1539,3 +1549,9 @@ Both identities append a hex SHA-256 digest of the JavaScript JSON-serialized tu
 * `obligationId`, prefix `coverage-obligation-v1:`, hashes context, detector ID, attribution predicate ID, capability, dimension, source kind, origin path (or source identity), subject tuple, alternative ID, region ID and candidate identity. Exact subjects use the tagged expression ID, fact ID, or observation ID and span, in that precedence. Aggregate subjects use the tagged scope. The identity is null without a subject and predicate ID. Producer and snapshot identities participate, so obligation IDs are not inherently portable across those contexts.
 
 See [metric units and availability](METRICS.md#lab-facts-03-audit-predicate-coverage-metrics) and the [Kit v1.16.4 contracts](https://github.com/dailephd/my-dev-kit/blob/v1.16.4/docs/CONTRACTS.md#kit-facts-03-evidence-contracts-v1164).
+
+### Runtime destinations and test-content applicability
+
+`testRotDetector.ts` can qualify a validated value-bearing explicit Node built-in runtime route for the applicable runtime-destination predicate, even with an unresolved compiler route. P01 and P03 consume the same applicable runtime evidence. The qualified NodeNext ESM profile requires matching built-in identity, authenticated premises and absence of an applicable conflict. Unknown siblings, incomplete operand inventories and modeled runtime uncertainty remain unresolved. This qualification establishes neither compiler/declaration completeness, execution success nor a finite compiler-inclusive selected-source bound. Dead-code continues to consume the compiler-inclusive bound.
+
+The audit registry and test-rot detector share the specific Android data-specimen applicability classification used in acquisition planning. The managed reader distinguishes `AUTHENTICATED_TEXT`, `AUTHENTICATED_NON_TEXT` and `UNAVAILABLE`. An authenticated non-text data specimen yields a nonmandatory `NOT_APPLICABLE` content record. Applicable text fixtures retain command checks. Unavailable, stale or changed bytes cannot discharge applicability. The result is specific to this data-specimen role and does not apply to every binary, fixture or `.properties` path.

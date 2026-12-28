@@ -1886,6 +1886,15 @@ The corrective scope adds exact local producer admission, independent configured
 
 See the [coordinated roadmap](https://github.com/dailephd/my-dev-kit/blob/main/docs/ECOSYSTEM_COORDINATED_ROADMAP.md) and [local implementation outcomes](CURRENT_STATE.md#v0112-development--lab-facts-03). LAB-WEBSEC-01, later assurance milestones, v0.19.0 binary/context and Python relative imports, and release-unallocated LAB-A11Y-01 retain their existing allocations.
 
+The development implementation also qualifies exact distribution and installed-runtime admission, the independently owned historical FACTS02 compatibility copy, bounded runtime-destination evidence for test rot, and authenticated non-text Android data-specimen applicability. The next packaging and binding steps are in the [coordinated workflow](WORKFLOWS.md#coordinated-facts03-corrective-verification).
+
+Release-unallocated FACTS03 follow-up remains bounded to the following evidence needs.
+
+- D01. Qualify the requested package export entry and applicable conditions independently. A previous audit identified 580 Vitest records affected by rejecting an unrelated wildcard export.
+- D02. Qualify compiler and declaration-domain evidence for built-ins. A previous audit identified 1,793 unresolved compiler-route records, including 1,790 value-bearing and three type-only records, plus 34 related P03 built-in expression records. Compiler-inclusive reverse-reference obligations remain.
+- D03. Preserve exact source bytes across mixed physical delimiters. The earlier L1 audit reported 84 additional gaps involving `tests/audits/kitSourceEvidence.test.ts` and `tests/audits/kitSourceScopeAndApplicability.test.ts`. Display-range normalization and weakening byte authentication cannot supply the missing bytes.
+- D04. Assess smaller route and applicability groups individually and preserve their unsupported, unavailable or unresolved status wherever required.
+
 ### v0.12.0 — local web-application security assurance (LAB-WEBSEC-01)
 
 Status: **planned; not implemented**.

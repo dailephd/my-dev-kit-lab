@@ -893,7 +893,7 @@ Current options:
 
 Source-dependent selections in published Lab 0.11.1 resolve exact Kit 1.16.1. In the v0.11.2 development checkout, the same command resolves exact Kit 1.16.4 from Lab's dependencies.
 
-The existing `--kit-archive <file>` and `--kit-package-root <directory>` options are required together. The override admits only independently qualified producer profiles and checks the exact archive, canonical installed executable and required members. The corrective local Kit package also reports 1.16.4 and has its own archive and executable identities. The checkout and installed CLI share the audit command owner. The supplemental proof requests are internal to the provider.
+The existing `--kit-archive <file>` and `--kit-package-root <directory>` options are required together. Lab admits the authorized archive and its physical installation, checks the qualified runtime and binds the resulting identity to managed evidence. Matching executable bytes alone do not authorize a different archive. The corrective local Kit package also reports 1.16.4 and has a distinct distribution identity. Normal published Kit installation needs no retained tarball. The checkout and installed CLI share the audit command owner, with supplementary proof requests internal to the provider.
 
 For an audit with complete applicable mandatory coverage, exit 0 means the configured finding threshold was not breached and exit 1 means it was breached. Exit 2 means mandatory incomplete coverage or fatal execution or acquisition failure. `--fail-on none` disables the finding threshold while mandatory evidence requirements still apply.
 
@@ -960,6 +960,8 @@ Unsupported command/profile names such as `android-compose`, `security:pentest`,
 
 ## Current Kit acceptance (source checkout only)
 
+Formal current public verification requires Lab-owned, admitted compatibility resources, including `LAB_FACTS02_KIT_ARCHIVE` and `LAB_FACTS02_KIT_PACKAGE_ROOT` pointing at the designated physical consumer copy. See the [full prerequisites and invocation workflow](WORKFLOWS.md#formal-current-public-compatibility-prerequisites).
+
 The authorized current route uses the existing source-checkout verifier; these are not installed `my-dev-kit-lab` CLI flags. Build first. Choose a fresh output under the Git authority's private `.my-dev-kit-workflow` or `.my-dev-kit-context` roots. Existing destinations are refused; raw evidence is retained.
 
 `node scripts/verify-private-provenance.mjs --current collect --lane public --out <new-run-directory>`
@@ -979,16 +981,9 @@ Exit 0 means the selected collection/verification completed, or every required b
 Run `my-dev-kit-lab --workspace <workspace> audit --target <project>
 --types code-rot --include tests --format json,text --fail-on none
 --kit-archive <qualified-tarball> --kit-package-root <isolated-package-root>`.
-Supply both Kit options together. The managed provider validates the
-qualified archive and installed CLI identities and requests Kit artifact
-schema 1.2.0. The default managed installation resolves the published Kit
-1.16.0 pin, with its qualified import-domain and exact-byte selectors.
-The paired override also admits specifically qualified local producers,
-including R3 and the FACTS02 implementation producer. The latter carries
-1.16.0 package metadata but has a distinct exact archive and installed
-runtime. Lab negotiates supplemental Playwright proof internally with admitted
-producers that implement the request. The published 1.16.0 default and
-historical providers use their own admitted capabilities.
+Supply both Kit options together. The managed provider authenticates the selected archive and physical installation and requests Kit artifact schema 1.2.0. The development checkout defaults to exact Kit 1.16.4 from its dependencies. Published Lab 0.11.1 defaults to exact Kit 1.16.1. Historical qualification using the published Kit 1.16.0 pin retains its original producer identity and qualified selectors.
+
+The paired override also admits specifically qualified historical producers, including R3 and the FACTS02 implementation producer. The latter carries 1.16.0 package metadata and has its own archive and runtime identities. Lab negotiates supplemental Playwright proof internally with producers qualified for that request.
 
 The qualified NodeNext FACTS02 package supplies ordinary source-reference
 proofs for explicit relative imports and immediate re-exports in supported

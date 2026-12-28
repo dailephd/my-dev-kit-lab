@@ -59,6 +59,14 @@ export function isTestRotRawOnlyInput(file: Pick<InventoryFileEntry, "role" | "r
   return !/^(?:test|spec)|[._-](?:test|spec)(?:[._-]|$)|(?:Test|Tests|Spec)\.[^.]+$/i.test(basename);
 }
 
+// The Android secret-discovery bounds fixture supplies data specimens to the
+// scanner. Only raw-only inputs in this corpus are eligible for non-text
+// applicability; supported text still participates in the command check.
+export function isTestRotDataSpecimen(file: Pick<InventoryFileEntry, "role" | "relativePath" | "language">): boolean {
+  return file.role === "test" && file.language === "unknown" && isTestRotRawOnlyInput(file) &&
+    file.relativePath.startsWith("tests/fixtures/android/advanced-security-fixtures/secret-candidates-bounds/");
+}
+
 const RELATIVE_IMPORT_PATTERN = /(?:from|require\()\s*["'](\.\.?\/[^"']+)["']/g;
 const NPM_RUN_PATTERN = /npm run ([\w:.-]+)/g;
 const TEST_TITLE_VERSION_PATTERN = /\b(describe|it|test)\s*\(\s*["'`][^"'`]*\bv(\d+\.\d+\.\d+)\b/;
@@ -102,12 +110,30 @@ export const TEST_ROT_DETECTOR: AuditDetector = {
       if (ctx.sourceFacts?.provider === "not-collected") throw new KitSourceEvidenceAcquisitionError("selection-incomplete", `Required test ${testFile.relativePath} is unselected.`);
       const observed = sourceFactsIndex.get(testFile.relativePath);
       const rawOnly = isTestRotRawOnlyInput(testFile);
+      const dataSpecimen = isTestRotDataSpecimen(testFile);
       if (rawOnly) ctx.reportCoverage?.({ detectorId: DETECTOR_ID, predicate: "imports evidence",
         source: { kind: "file", identity: testFile.relativePath }, capability: "imports",
         actualStatus: observed?.kit?.capabilities.imports ?? "unavailable", status: "NOT_APPLICABLE", mandatory: false, diagnostic: "",
-        reason: "Configuration, report, or data/production-source fixture has no executable-test import predicate; raw command checks remain selected." });
-      const unsupportedRaw = ctx.kitSourceReader?.unsupportedRawContentReason?.(testFile.relativePath);
-      const rawContent = unsupportedRaw ? ctx.kitSourceReader?.authenticatedRawTestContent?.(testFile.relativePath) : undefined;
+        reason: "Configuration, report, or data/production-source fixture has no executable-test import predicate" +
+          (dataSpecimen ? "." : "; raw command checks remain selected.") });
+      const readerForContent = ctx.kitSourceReader;
+      const dataObservation = dataSpecimen
+        ? readerForContent?.authenticatedRawTestObservation?.(testFile.relativePath)
+        : undefined;
+      if (dataObservation?.kind === "AUTHENTICATED_NON_TEXT") {
+        ctx.reportCoverage?.({ detectorId: DETECTOR_ID, predicate: "bounded-content predicates",
+          source: { kind: "file", identity: testFile.relativePath }, capability: "raw-content",
+          actualStatus: "authenticated-non-text", status: "NOT_APPLICABLE", mandatory: false, diagnostic: "",
+          reason: "Current authenticated bytes establish a non-text specimen in the Android secret-discovery bounds data corpus.",
+          attribution: { predicateId: "bounded-content predicates", precision: "AGGREGATE_SCOPE",
+            aggregateScope: "file-content", reasonClass: "NOT_APPLICABLE" } });
+        return issues;
+      }
+      const unsupportedRaw = dataObservation?.kind === "UNAVAILABLE"
+        ? "Current authenticated bytes are unavailable for the test data specimen; the text predicate cannot be ruled out."
+        : dataObservation ? undefined : readerForContent?.unsupportedRawContentReason?.(testFile.relativePath);
+      const rawContent = dataObservation?.kind === "AUTHENTICATED_TEXT" ? dataObservation.text
+        : unsupportedRaw && !dataObservation ? readerForContent?.authenticatedRawTestContent?.(testFile.relativePath) : undefined;
       if (unsupportedRaw && rawContent === undefined) {
         if (!ctx.reportUnavailable) throw new KitSourceEvidenceAcquisitionError("capability-insufficient", unsupportedRaw);
         ctx.reportUnavailable(DETECTOR_ID, "bounded-content predicates", testFile.relativePath, unsupportedRaw, "raw-content");
@@ -405,7 +431,7 @@ function jsTsImportOutcome(
 
 
 type DestinationOutcome = {
-  status?: "present" | "missing" | "outside";
+  status?: "present" | "missing" | "outside" | "runtime-builtin";
   reason?: string;
   paths?: readonly string[];
 };
@@ -453,12 +479,27 @@ function recordedDestinationConflict(reasons: readonly string[]): DestinationOut
   }
 }
 
-function packageDestination(
+export function packageDestination(
   view: Pick<PackageView, "compilerRoutes" | "valueRoutes" | "selectedTargetBound">,
-  proof: Pick<PackageView["proof"], "referenceKind" | "routeKind" | "routeCompleteness" | "reasonCodes">,
+  proof: Pick<PackageView["proof"], "referenceKind" | "resolutionMode" | "routeKind" | "routeCompleteness" | "reasonCodes">,
+  requestedSpecifier: string,
+  alternativeReasons: readonly string[] = [],
 ): DestinationOutcome {
   const conflict = recordedDestinationConflict(proof.reasonCodes);
   if (conflict) return conflict;
+  // The normalized routes have already passed independent structural and
+  // current-premise validation. P03 uses UNQUALIFIED_DESTINATION for
+  // the open combined route. Other alternative reasons remain unresolved.
+  if (proof.referenceKind === "value-bearing" && proof.resolutionMode === "nodenext-esm" &&
+      proof.routeKind === "node-builtin" && proof.routeCompleteness === "partial" &&
+      view.selectedTargetBound.kind === "OPEN" && !view.compilerRoutes.length &&
+      proof.reasonCodes.length === 1 && proof.reasonCodes[0] === "COMPILER_ROUTE_UNRESOLVED" &&
+      alternativeReasons.every(reason => reason === "UNQUALIFIED_DESTINATION") &&
+      requestedSpecifier.startsWith("node:") &&
+      view.valueRoutes.some(route => route.entryKind === "builtin" && route.builtinSpecifier === requestedSpecifier)) {
+    return { status: "runtime-builtin",
+      reason: "Qualified explicit Node built-in runtime destination; the compiler-inclusive selected-target bound remains open." };
+  }
   const external = proof.routeKind === "installed-package" || proof.routeKind === "node-builtin";
   const routes = proof.referenceKind === "type-only" ? view.compilerRoutes
     : proof.referenceKind === "value-bearing" ? view.valueRoutes : [];
@@ -495,7 +536,7 @@ function expressionDestination({ observation, route, selectedTargetBound }: Expr
     return resourceDestination(route, relative, observation.routeEvidence.reasonCodes);
   }
   if (route?.kind === "package" && observation.routeEvidence?.kind === "package") {
-    return packageDestination(route, observation.routeEvidence);
+    return packageDestination(route, observation.routeEvidence, observation.value, observation.reasonCodes);
   }
   const files = observation.physicalEntries.filter(entry => entry.state === "file");
   if (observation.destinationKind === "selected-source" && files.length === 1) {
@@ -665,7 +706,7 @@ async function qualifyFacts03Destinations(
             ? [{ factId: ref.domain.linkedImportFactId, span: linkedSpan }] : undefined,
           evidenceProfiles: profiles,
           reasonClass: outcome.status === "missing" ? "APPLICABLE_PHYSICAL_ABSENCE" : outcome.status === "outside" ? "QUALIFIED_EXCLUSION"
-            : outcome.status === "present" ? "QUALIFIED_POSITIVE" : unresolved,
+            : outcome.status === "present" || outcome.status === "runtime-builtin" ? "QUALIFIED_POSITIVE" : unresolved,
         } });
     }
 
@@ -706,7 +747,7 @@ async function qualifyFacts03Destinations(
         undefined, false, { reasonCodes: value.proof.reasonCodes, boundState: value.executableTargetBound.kind,
           physicalState: value.physicalEvidence.kind }, "UNQUALIFIED_PHYSICAL_STATE");
     } else if (value?.member === "packageReferenceProof") {
-      const outcome = packageDestination(value, value.proof);
+      const outcome = packageDestination(value, value.proof, value.proof.sourceSpecifier);
       if (fallback?.status === "UNAVAILABLE") outcome.reason += " Expression evidence: " + supplementGap(expressionPlans[index]!, fallback);
       report(outcome, ref.specifier, undefined, false, { reasonCodes: [...value.proof.reasonCodes,
         ...(fallback?.status === "UNAVAILABLE" ? [fallback.reason] : [])], boundState: value.selectedTargetBound.kind });

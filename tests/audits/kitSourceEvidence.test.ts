@@ -1081,6 +1081,49 @@ describe("FACTS03 independent validation", () => {
     }
   });
 
+  it("uses the independently validated P01 built-in route only for the runtime destination", async () => {
+    const { packageDestination } = await import("../../src/audits/codeRot/detectors/testRotDetector.js");
+    const f = packageCase("builtin");
+    const select = (wire: unknown) => {
+      const normalized = normalizeFacts03Evidence(f.context.selection, validated(f.validate(wire, f.ordinary)));
+      if (normalized.status !== "AVAILABLE" || normalized.value.member !== "packageReferenceProof") throw new Error("Expected P01");
+      return normalized.value;
+    };
+    const proof = select(f.wire);
+    expect(packageDestination(proof, proof.proof, f.wire.sourceSpecifier)).toMatchObject({ status: "runtime-builtin" });
+    expect(proof.selectedTargetBound).toEqual({ kind: "OPEN" });
+    expect(packageDestination(proof, proof.proof, "node:path").status).toBeUndefined();
+    expect(packageDestination(proof, proof.proof, f.wire.sourceSpecifier, ["UNSUPPORTED_RUNTIME_SPECIFIER"]).status).toBeUndefined();
+    const conflict = select({ ...f.wire, reasonCodes: ["COMPILER_ROUTE_UNRESOLVED", "RECORDED_TARGET_CONFLICT"] });
+    expect(packageDestination(conflict, conflict.proof, f.wire.sourceSpecifier)).toMatchObject({
+      reason: expect.stringContaining("RECORDED_TARGET_CONFLICT"),
+    });
+    expect(packageDestination(conflict, conflict.proof, f.wire.sourceSpecifier).status).toBeUndefined();
+
+    const unavailable = select({ ...f.wire, routeCompleteness: "unsupported",
+      routes: [f.wire.routes[0], { role: "value", status: "indeterminate", reasonCode: "VALUE_ROUTE_UNRESOLVED" }],
+      reasonCodes: ["COMPILER_ROUTE_UNRESOLVED", "VALUE_ROUTE_UNRESOLVED"] });
+    expect(packageDestination(unavailable, unavailable.proof, f.wire.sourceSpecifier).status).toBeUndefined();
+    expect(() => f.validate({ ...f.wire, routes: [f.wire.routes[0],
+      { role: "value", status: "qualified", entryKind: "builtin", builtinSpecifier: "node:path" }] }, f.ordinary)).toThrow(/inconsistent built-in/);
+    f.write(config, "{}");
+    expect(normalizeFacts03Evidence(f.context.selection, f.validate(f.wire, f.ordinary)))
+      .toMatchObject({ status: "UNAVAILABLE", reason: "stale-evidence" });
+  });
+
+  it("does not transfer the explicit built-in disposition to partial installed packages", async () => {
+    const { packageDestination } = await import("../../src/audits/codeRot/detectors/testRotDetector.js");
+    const f = packageCase("installed");
+    const wire = { ...f.wire, routeCompleteness: "partial", selectedTargetUpperBound: null,
+      routes: [{ role: "compiler", status: "indeterminate", reasonCode: "COMPILER_ROUTE_UNRESOLVED" }, f.wire.routes[1]],
+      reasonCodes: ["COMPILER_ROUTE_UNRESOLVED"] };
+    const normalized = normalizeFacts03Evidence(f.context.selection, validated(f.validate(wire, f.ordinary)));
+    if (normalized.status !== "AVAILABLE" || normalized.value.member !== "packageReferenceProof") throw new Error("Expected P01");
+    const { value } = normalized;
+    expect(value.selectedTargetBound).toEqual({ kind: "OPEN" });
+    expect(packageDestination(value, value.proof, wire.sourceSpecifier).status).toBeUndefined();
+  });
+
   it.each(["package-imports", "package-self-reference"] as const)(
     "checks scoped identities and both applicable entry roles for %s", routeKind => {
       const specifier = routeKind === "package-imports" ? "#peer" : "pkg";

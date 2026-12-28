@@ -8,7 +8,7 @@ import type { SourceOfTruthSnapshot } from "./sourceOfTruth.js";
 import type { SourceFactsSnapshot } from "./sourceFacts.js";
 import type { Facts03SupplementSelection, KitSourceReader } from "./kitSourceProvider.js";
 import { MAX_READ_BYTES as DEAD_CODE_MAX_READ_BYTES } from "../codeRot/detectors/deadCodeCandidateDetector.js";
-import { isTestRotRawOnlyInput, MAX_READ_BYTES as TEST_ROT_MAX_READ_BYTES } from "../codeRot/detectors/testRotDetector.js";
+import { isTestRotDataSpecimen, isTestRotRawOnlyInput, MAX_READ_BYTES as TEST_ROT_MAX_READ_BYTES } from "../codeRot/detectors/testRotDetector.js";
 import { facts03FactSubjects, KitSourceEvidenceAcquisitionError, type KitCapabilityName } from "./kitSourceEvidence.js";
 import {
   STALE_COMMAND_REFERENCE_DETECTOR,
@@ -285,9 +285,16 @@ export function resolveApplicableKitRequirements(
   // qualified raw content without requiring semantic imports/declarations.
   if (selected.some(({ id }) => id === "test-rot") && include.includes("tests")) {
     for (const entry of inventory.testFiles) {
-      if ((entry.relativePath.endsWith(".json") || (entry.role === "config" && entry.relativePath.endsWith(".gradle.kts")) ||
-          (isTestRotRawOnlyInput(entry) && languages.has(entry.language))) &&
-          entry.sizeBytes <= TEST_ROT_MAX_READ_BYTES && !entry.relativePath.startsWith("tests/audits/codeRot/")) selectRawPath(entry.relativePath, "test-rot");
+      if (entry.sizeBytes > TEST_ROT_MAX_READ_BYTES || entry.relativePath.startsWith("tests/audits/codeRot/")) continue;
+      if (isTestRotDataSpecimen(entry)) {
+        // A specimen can use authenticated bytes already in the selected test
+        // inventory. It does not require a producer text range or fact page.
+        requirements.push({ path: entry.relativePath, detectorId: "test-rot", capability: "source-ranges",
+          applicability: "APPLICABLE_OPTIONAL", reason: "Test data specimen can use byte identity from the selected inventory." });
+      } else if (entry.relativePath.endsWith(".json") || (entry.role === "config" && entry.relativePath.endsWith(".gradle.kts")) ||
+          (isTestRotRawOnlyInput(entry) && languages.has(entry.language))) {
+        selectRawPath(entry.relativePath, "test-rot");
+      }
     }
   }
   // Dead-code's reverse-reference and fixture-basename predicates read every

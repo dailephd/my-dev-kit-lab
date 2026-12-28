@@ -22,10 +22,16 @@ export function requireCurrentPublicPrerequisites(authority, env) {
     ['LAB_B5_P1_R7B_KIT_ARCHIVE', 'LAB_B5_P1_R7B_KIT_ROOT'],
     ['LAB_R8_R6_R2_KIT_ARCHIVE', 'LAB_R8_R6_R2_KIT_PACKAGE'],
     ['LAB_SW123_P6_R8_PACKAGE_ROOT'],
+    ['LAB_FACTS02_KIT_ARCHIVE', 'LAB_FACTS02_KIT_PACKAGE_ROOT'],
+    ['LAB_FACTS03_LOCAL_ARCHIVE', 'LAB_FACTS03_LOCAL_PACKAGE_ROOT'],
+    ['LAB_FACTS03_KIT_ARCHIVE', 'LAB_FACTS03_KIT_ROOT'],
+    ['LAB_HISTORICAL_1_16_1_ARCHIVE', 'LAB_HISTORICAL_1_16_1_PACKAGE_ROOT'],
   ];
   const missing = required.filter(group => group.some(name => !env[name]?.trim()));
   if (missing.length) throw new Error('Missing current public prerequisites: ' + missing.map(group => group.join(' + ')).join('; '));
+  if (env.LAB_FACTS03_LOCAL_PAIR !== '1') throw new Error('Current public requires LAB_FACTS03_LOCAL_PAIR=1');
   const root = fs.realpathSync(authority);
+  const inputs = {};
   for (const name of required.flat()) {
     const input = env[name];
     if (!path.isAbsolute(input)) throw new Error(name + ' must identify an absolute project-owned path');
@@ -34,12 +40,17 @@ export function requireCurrentPublicPrerequisites(authority, env) {
     if (!relative || relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) {
       throw new Error(name + ' is outside the physical project root');
     }
+    if (name.startsWith('LAB_FACTS02_') && path.relative(input, resolved) !== '') {
+      throw new Error(name + ' must name the physical FACTS02 custody path');
+    }
     const stat = fs.statSync(resolved);
     if (name.endsWith('_ARCHIVE') ? !stat.isFile() :
       !stat.isDirectory() || !fs.statSync(path.join(resolved, 'package.json'), { throwIfNoEntry: false })?.isFile()) {
       throw new Error(name + ' has the wrong archive or installed-package layout');
     }
+    inputs[name] = resolved;
   }
+  return inputs;
 }
 function inventoryError(reason, file = '') {
   const error = new Error('SOURCE_INVENTORY_ERROR: ' + reason + (file ? ' ' + JSON.stringify(file) : ''));

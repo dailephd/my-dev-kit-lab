@@ -32,7 +32,7 @@ import {
 } from "../../src/audits/core/auditRegistry.js";
 import { runAudit } from "../../src/audits/core/auditRunner.js";
 import { KitSourceEvidenceAcquisitionError } from "../../src/audits/core/kitSourceEvidence.js";
-import { FACTS03_LOCAL_CORRECTION_KIT, FACTS03_PUBLISHED_KIT, QUALIFIED_CURRENT_PUBLISHED_KIT, QUALIFIED_PUBLISHED_KIT,
+import { FACTS03_FINAL_IMPLEMENTATION_KIT, FACTS03_LOCAL_CORRECTION_KIT, FACTS03_PUBLISHED_KIT, QUALIFIED_CURRENT_PUBLISHED_KIT, QUALIFIED_PUBLISHED_KIT,
   resolveInstalledKitPackage, resolveQualifiedKitArchive, type KitCommandRunner } from "../../src/audits/core/kitSourceProvider.js";
 import { runAuditCommandFromArgs } from "../../src/commands/runAuditCommand.js";
 import { runMeasuredCommand } from "../../src/core/runMeasuredCommand.js";
@@ -101,6 +101,9 @@ beforeEach(() => {
 // The explicit qualification lane requires the sealed local pair. Ordinary
 // public CI has no access to these implementation-only inputs.
 describe.skipIf(process.env.LAB_FACTS03_LOCAL_PAIR !== "1")("FACTS03 exact local pair", () => {
+  const expected = process.env.LAB_FACTS03_FINAL_PAIR === "1"
+    ? FACTS03_FINAL_IMPLEMENTATION_KIT : FACTS03_LOCAL_CORRECTION_KIT;
+
   function bindings() {
     const archive = process.env.LAB_FACTS03_LOCAL_ARCHIVE;
     const installed = process.env.LAB_FACTS03_LOCAL_PACKAGE_ROOT;
@@ -110,7 +113,7 @@ describe.skipIf(process.env.LAB_FACTS03_LOCAL_PAIR !== "1")("FACTS03 exact local
 
   it("authenticates the local archive and canonical members without changing the default", () => {
     const { archive, installed, deps } = bindings();
-    expect(deps.expectation).toBe(FACTS03_LOCAL_CORRECTION_KIT);
+    expect(deps.expectation).toBe(expected);
     expect(resolveInstalledKitPackage().cliSha256).toBe(FACTS03_PUBLISHED_KIT.cliSha256);
     expect(() => resolveQualifiedKitArchive(archive, CANDIDATE_ROOT)).toThrow(/CLI SHA-256/);
     const root = tempDir("wrong-local");
@@ -151,12 +154,121 @@ describe.skipIf(process.env.LAB_FACTS03_LOCAL_PAIR !== "1")("FACTS03 exact local
       registry: DEFAULT_AUDIT_REGISTRY.filter(d => d.id === "dead-code-candidate" || d.id === "test-rot"),
       kitSourceProviderDependencies: { ...deps, disableStream: mode !== "stream", disableBatch: mode === "standalone" },
     });
-    expect(result.predicateCoverage?.context).toMatchObject({ cliSha256: FACTS03_LOCAL_CORRECTION_KIT.cliSha256 });
+    expect(result.predicateCoverage?.context).toMatchObject({ archiveSha256: expected.archiveSha256,
+      cliSha256: FACTS03_LOCAL_CORRECTION_KIT.cliSha256 });
     expect(result.exitCode).toBe(2);
     const evidence = result.coverage!.filter(record => record.attribution?.evidenceProfiles?.includes("P03"));
     expect(evidence.some(record => record.reason.includes("src/peer.ts"))).toBe(true);
     expect(evidence.some(record => record.attribution?.boundState === "OPEN")).toBe(true);
     expect(result.predicateCoverage?.metrics.nativeCoverageRecordCount.count).toBe(result.coverage!.length);
+  }, 120000);
+
+  it("uses native built-in value evidence while retaining compiler-inclusive and expression gaps", async () => {
+    const { deps } = bindings();
+    const origin = "tests/explicit-builtins.test.ts";
+    const root = fixture({
+      "package.json": '{"name":"fx","type":"module"}',
+      "tsconfig.json": '{"compilerOptions":{"module":"NodeNext","moduleResolution":"NodeNext"}}',
+      [origin]: [
+        "import type { Stats } from 'node:fs';",
+        "void import('node:fs/promises');",
+        "void import(flag ? 'node:path' : process.env.UNKNOWN);",
+        "void import('node:not-a-real-builtin');",
+        "void import(flag ? 'node:os' : 'unknown-sibling-package');",
+        "void import(new URL('../src/anchor.js', import.meta.url).href);",
+        "import 'node:stream';",
+      ].join("\n"),
+      "src/anchor.js": "export const anchor = 1;",
+      "src/unreferenced.js": "export const unreferenced = 1;",
+    });
+    const result = await runAudit({
+      config: { ...configFor(root), include: ["tests", "cli", "package"] }, toolRoot: root,
+      registry: DEFAULT_AUDIT_REGISTRY.filter(d => d.id === "dead-code-candidate" || d.id === "test-rot"),
+      kitSourceProviderDependencies: { ...deps, disableStream: true, disableBatch: true },
+    });
+    const coverage = result.predicateCoverage!;
+    const records = coverage.records.filter(row => row.source.identity === origin && row.predicate === "missing-source-import");
+    const builtin = { status: "QUALIFIED", actualStatus: "runtime-builtin", mandatory: true,
+      attribution: expect.objectContaining({ boundState: "OPEN", reasonCodes: expect.arrayContaining(["COMPILER_ROUTE_UNRESOLVED"]) }) };
+    expect(records).toContainEqual(expect.objectContaining({ ...builtin, reason: expect.stringContaining('"node:fs/promises"') }));
+    expect(records).toContainEqual(expect.objectContaining({ ...builtin, reason: expect.stringContaining('"node:path"'),
+      attribution: expect.objectContaining({ boundState: "OPEN", evidenceProfiles: expect.arrayContaining(["P03"]),
+        reasonCodes: expect.arrayContaining(["COMPILER_ROUTE_UNRESOLVED"]), alternativeId: 0 }) }));
+    expect(records).toContainEqual(expect.objectContaining({ status: "UNAVAILABLE", mandatory: true,
+      attribution: expect.objectContaining({ regionId: "operand-inventory", reasonClass: "INCOMPLETE_OBSERVATION_INVENTORY",
+        span: expect.objectContaining({ startLine: 3 }) }) }));
+    expect(records).toContainEqual(expect.objectContaining({ status: "UNAVAILABLE", mandatory: true,
+      reason: expect.stringContaining('"node:not-a-real-builtin"') }));
+    for (const [alternativeId, status] of [[0, "QUALIFIED"], [1, "UNAVAILABLE"]] as const) {
+      expect(records).toContainEqual(expect.objectContaining({ status, mandatory: true,
+        attribution: expect.objectContaining({ alternativeId, span: expect.objectContaining({ startLine: 5 }) }) }));
+    }
+    expect(records).toContainEqual(expect.objectContaining({ status: "UNAVAILABLE", mandatory: true,
+      attribution: expect.objectContaining({ boundState: "OPEN", reasonClass: "OPEN_REFERENCE_DOMAIN",
+        reasonCodes: expect.arrayContaining(["STATIC_MODEL_ONLY"]), span: expect.objectContaining({ startLine: 6 }) }) }));
+    const dead = coverage.records.filter(row => row.detectorId === "dead-code-candidate" && row.source.identity === origin);
+    for (const line of [1, 2, 3, 7]) {
+      expect(dead).toContainEqual(expect.objectContaining({ status: "UNAVAILABLE", mandatory: true,
+        attribution: expect.objectContaining({ boundState: "OPEN", span: expect.objectContaining({ startLine: line }) }) }));
+    }
+    expect(coverage.context).toMatchObject({ archiveSha256: expected.archiveSha256,
+      cliSha256: FACTS03_LOCAL_CORRECTION_KIT.cliSha256 });
+    expect(result.exitCode).toBe(2);
+    expect(coverage.coverageCompletenessStatus).toBe("INCOMPLETE");
+  }, 120000);
+
+  it("authenticates binary data applicability separately from applicable text and executable content", async () => {
+    const { deps } = bindings();
+    const corpus = "tests/fixtures/android/advanced-security-fixtures/secret-candidates-bounds/module/";
+    const binary = corpus + "binary-control.properties";
+    const text = corpus + "text-control.properties";
+    const unknownRole = "tests/fixtures/command-control.properties";
+    const executable = corpus + "unavailable.test.ts";
+    const changed = corpus + "changed-control.properties";
+    const removed = corpus + "removed-control.properties";
+    const root = fixture({
+      "src/anchor.ts": "export const anchor = 1;",
+      "tests/anchor.test.ts": "export {};",
+      [binary]: "npm run binary-command\0",
+      [text]: "npm run missing-text-command\n",
+      [unknownRole]: "npm run fixture-command\0",
+      [executable]: "export {};",
+      [changed]: "abc\0",
+      [removed]: "abc\0",
+    });
+    const detector = DEFAULT_AUDIT_REGISTRY.find(d => d.id === "test-rot")!;
+    const result = await runAudit({
+      config: { ...configFor(root), include: ["tests"] }, toolRoot: root,
+      registry: [{ ...detector, run(ctx) {
+        const reader = ctx.kitSourceReader!;
+        expect(reader.authenticatedRawTestObservation?.(changed)).toEqual({ kind: "AUTHENTICATED_NON_TEXT" });
+        fs.writeFileSync(path.join(root, changed), "xyz\0");
+        fs.unlinkSync(path.join(root, removed));
+        expect(reader.authenticatedRawTestObservation?.(changed)).toEqual({ kind: "UNAVAILABLE" });
+        expect(reader.authenticatedRawTestObservation?.(removed)).toEqual({ kind: "UNAVAILABLE" });
+        return detector.run({ ...ctx, kitSourceReader: {
+          ...reader,
+          async cachedAuthenticatedFixtureContent(filePath) {
+            if (filePath === executable) {
+              throw new KitSourceEvidenceAcquisitionError("capability-insufficient", "Executable content unavailable in control.");
+            }
+            return reader.cachedAuthenticatedFixtureContent?.(filePath);
+          },
+        } });
+      } }],
+      kitSourceProviderDependencies: { ...deps, disableStream: true, disableBatch: true },
+    });
+    const content = result.coverage!.filter(row => row.predicate === "bounded-content predicates");
+    expect(content.filter(row => row.source.identity === binary)).toEqual([
+      expect.objectContaining({ status: "NOT_APPLICABLE", actualStatus: "authenticated-non-text", mandatory: false }),
+    ]);
+    expect(result.coverage!.filter(row => row.source.identity === binary && row.mandatory)).toEqual([]);
+    expect(content).toContainEqual(expect.objectContaining({ source: { kind: "file", identity: text }, status: "QUALIFIED", mandatory: true }));
+    expect(result.issues.some(issue => issue.title.includes("missing-text-command"))).toBe(true);
+    for (const origin of [unknownRole, changed, removed, executable]) {
+      expect(content).toContainEqual(expect.objectContaining({ source: { kind: "file", identity: origin }, status: "UNAVAILABLE", mandatory: true }));
+    }
+    expect(result.exitCode).toBe(2);
   }, 120000);
 });
 
@@ -164,7 +276,8 @@ describe("FACTS03 managed published runner", () => {
 
   function observeB5Fixture(label: string, result: Awaited<ReturnType<typeof runAudit>>) {
     const coverage = result.predicateCoverage!;
-    expect(coverage.context).toMatchObject({ packageVersion: "1.16.4", cliSha256: FACTS03_PUBLISHED_KIT.cliSha256 });
+    expect(coverage.context).toMatchObject({ packageVersion: "1.16.4", archiveSha256: "30054db7f3b09c04e7aa94c1c2589e59a42d838dc66dc5ef7051a3d98a1e7cc9",
+      cliSha256: FACTS03_PUBLISHED_KIT.cliSha256 });
     expect(coverage.metrics.nativeCoverageRecordCount.count).toBe(result.coverage!.length);
     expect(coverage.coverageCompletenessStatus).toBe("INCOMPLETE");
     expect(coverage.metrics.actualFindingCount.count).toBe(result.issues.length);
@@ -582,7 +695,8 @@ describe("FACTS03 managed published runner", () => {
     expect(destinations).toEqual(expect.arrayContaining([
       expect.objectContaining({ status: "QUALIFIED", actualStatus: "outside", reason: expect.stringContaining("installed-package route") }),
       expect.objectContaining({ status: "QUALIFIED", actualStatus: "present", reason: expect.stringContaining("package-imports value route") }),
-      expect.objectContaining({ status: "UNAVAILABLE", actualStatus: "unresolved", reason: expect.stringContaining("COMPILER_ROUTE_UNRESOLVED") }),
+      expect.objectContaining({ status: "QUALIFIED", actualStatus: "runtime-builtin", reason: expect.stringContaining('"node:path"'),
+        attribution: expect.objectContaining({ boundState: "OPEN", reasonCodes: expect.arrayContaining(["COMPILER_ROUTE_UNRESOLVED"]) }) }),
       expect.objectContaining({ status: "UNAVAILABLE", reason: expect.stringMatching(/@local\/types.*VALUE_ROUTE_UNRESOLVED/) }),
     ]));
     const linked = result.predicateCoverage?.records.find(row => row.predicate === "missing-source-import" &&

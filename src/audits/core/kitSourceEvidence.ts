@@ -1,3 +1,4 @@
+import type { AdmittedKitProducer } from "./kitProducerAdmission.js";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import path from "node:path";
 import { createHash } from "node:crypto";
@@ -2107,6 +2108,7 @@ export type { Facts03Proof } from "./kitFacts03Structure.js";
 export type Facts03ValidationContext = {
   /** Admission and the expected request are established by the reader before inspecting the response. */
   readonly admittedProducer: Facts03SupplementRequest["producer"] | undefined;
+  readonly admission?: AdmittedKitProducer;
   readonly selection: Facts03SupplementSelection;
   readonly evidence: KitSourceEvidence;
   readonly resolutionPlatform: "win32" | "posix";
@@ -2137,7 +2139,10 @@ export type Facts03ValidationResult = ValidatedFacts03Acquisition
 
 // The retained ordinary envelope is private to C03. The immutable result carries
 // its own receipt in memory and can be checked against a different live reader context.
-const facts03Ordinary = new WeakMap<ValidatedFacts03Acquisition, unknown>();
+const facts03Ordinary = new WeakMap<ValidatedFacts03Acquisition, {
+  ordinary: unknown;
+  admission?: AdmittedKitProducer;
+}>();
 
 export function isValidatedFacts03Acquisition(value: ValidatedFacts03Acquisition): boolean {
   return facts03Ordinary.has(value);
@@ -2153,7 +2158,11 @@ function freezeFacts03<T>(value: T): T {
 
 function facts03ExpectedRequest(context: Facts03ValidationContext): Facts03SupplementRequest {
   const { selection, evidence, admittedProducer } = context;
-  if (!admittedProducer || !isDeepStrictEqual(evidence.producer, {
+  if (!admittedProducer || (context.admission &&
+      (context.admission.distribution.distributionId !== admittedProducer.distributionId ||
+        context.admission.distribution.archiveSha256 !== admittedProducer.archiveSha256 ||
+        context.admission.runtime.runtimeProfileId !== admittedProducer.runtimeProfileId)) ||
+      !isDeepStrictEqual(evidence.producer, {
     packageName: admittedProducer.packageName, packageVersion: admittedProducer.packageVersion,
   }) || evidence.artifactSchemaVersion !== admittedProducer.artifactSchemaVersion ||
       evidence.extractorRevision !== admittedProducer.extractorRevision) {
@@ -2478,7 +2487,7 @@ export function validateFacts03Acquisition(
     const { origin, fact, page, importProof } = facts03Origin(request, acquisition.ordinary, context.evidence);
     const value = validateFacts03Structure(acquisition.rawSupplement, request, context.evidence,
       origin, fact, page, context.resolutionPlatform,
-      "sourceContentSha256" in request.producer ? context.verifyCurrentPremises : undefined);
+      context.admission?.runtime.destinationValidation === "configured-candidates" ? context.verifyCurrentPremises : undefined);
     if (importProof && value.member === "packageReferenceProof") {
       const proof = value.proof;
       const selected = proof.routes.flatMap(route => route.status === "qualified" && "path" in route &&
@@ -2502,7 +2511,7 @@ export function validateFacts03Acquisition(
       status: "VALIDATED", request: freezeFacts03(structuredClone(request)),
       value: freezeFacts03(structuredClone(value)),
     });
-    facts03Ordinary.set(validated, freezeFacts03(structuredClone(acquisition.ordinary)));
+    facts03Ordinary.set(validated, { ordinary: freezeFacts03(structuredClone(acquisition.ordinary)), admission: context.admission });
     return validated;
   } catch (error) {
     if (error instanceof KitSourceEvidenceAcquisitionError &&
@@ -2516,12 +2525,15 @@ export function validateFacts03Acquisition(
 export function revalidateFacts03Proof(
   validated: ValidatedFacts03Acquisition, context: Facts03ValidationContext,
 ): Facts03ValidationResult {
-  if (!isValidatedFacts03Acquisition(validated)) fail("invalid-request", "FACTS03 revalidation requires a C03 result.");
+  const retained = facts03Ordinary.get(validated);
+  if (!retained) fail("invalid-request", "FACTS03 revalidation requires a C03 result.");
+  if (retained.admission !== context.admission)
+    fail("package-identity", "FACTS03 proof belongs to a different admitted execution.");
   if (validated.request.snapshotId !== context.evidence.snapshotId ||
       validated.request.selectionFingerprint !== context.evidence.source.selectionFingerprint) {
     return { status: "UNAVAILABLE", reason: "stale-evidence", request: validated.request,
       detail: "FACTS03 snapshot or selection changed." };
   }
   return validateFacts03Acquisition({ status: "DELIVERED", request: validated.request,
-    rawSupplement: validated.value.proof, ordinary: facts03Ordinary.get(validated) }, context);
+    rawSupplement: validated.value.proof, ordinary: retained.ordinary }, context);
 }

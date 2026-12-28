@@ -148,6 +148,7 @@ src/ — THE source implementation. Do not put test fixtures, local reports or i
     upstreamArtifacts/ — exact external artifact contract readers, types and schema validation; do not silently normalize foreign contracts.
   src/audits/ — SINGLE generic audit registry, execution and report system; no parallel audit framework.
     core/ — audit target, configuration, registry, runner, issue types, source-fact and language analyzers, inventory and exit-code policy.
+      kitProducerAdmission.ts — trusted distribution and qualified runtime catalog, exact archive and installed admission, retained FACTS02 runtime closure authentication; kitSourceProvider.ts connects these contracts to managed acquisition and kitSourceEvidence.ts to independent validation.
     codeRot/ — code-rot audit registration and composition.
       detectors/ — ten detector families including architecture drift, duplicate implementation, docs/code mismatches, cross-platform, dependency/environment, release/package and dead-code candidates.
       utils/ — bounded reads, shared issue creation, doc/command parsing, JVM facts, source-fact lookups and text helpers.
@@ -203,6 +204,7 @@ src/ — THE source implementation. Do not put test fixtures, local reports or i
 TEST TREE: tests/ — production behavior and safety verification; NEVER production helpers imported at runtime.
   tests/agents/ — agent adapters, telemetry and execution tests.
   tests/audits/ — generic audit runners, CLI, source facts and integration tests.
+    kitProducerAdmission.test.ts — catalog ambiguity, exact archive/installation and retained consumer-copy authentication regressions.
     codeRot/ — individual code-rot detectors and registry validation.
     security/ — generic audit security adapter, issue mapping and Android integration tests.
   tests/benchmarks/ — frozen benchmark contracts/profiles/parity/corpus tests.

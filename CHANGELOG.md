@@ -4,6 +4,10 @@ All notable changes to my-dev-kit-lab are documented here.
 
 ## [Unreleased]
 
+- Authenticate the authorized Kit distribution separately from the qualified runtime and carry the admission through acquisition, independent validation and audit attribution.
+- Qualify the Lab-owned FACTS02 historical consumer copy for current compatibility verification while preserving the original receipt-bound route.
+- Use qualified NodeNext ESM runtime evidence for applicable built-in test-rot destinations and authenticated non-text evidence for Android data specimens. Keep compiler-inclusive bounds and mandatory coverage policy.
+
 - Admit a separately authenticated local Kit corrective archive and installation. Validate configured destination families, required premises and witnesses independently, and keep an affected bound open when a physical candidate is outside selection.
 - Update the Vite override to 7.3.8. Hosted validation provisions exact Kit 1.16.1 in an isolated prefix for historical compatibility tests. The normal managed Kit dependency stays at 1.16.4.
 

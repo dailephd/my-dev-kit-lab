@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { afterEach, describe, expect, it } from 'vitest';
 // @ts-expect-error Existing source-checkout verifier is plain ESM.
-import { verifyNativeTests, verifyResponsibilityInventory, prospectiveCurrentFindings, verifyCurrentDecisions, verifyHostedMetadata, currentIdentity, verifyCurrentLane, bindCurrent, CURRENT_CONTRACT, CURRENT_ROUTE, HISTORICAL_STATE, CURRENT_PROTECTED_TESTS } from '../../scripts/verifyCurrentKitAcceptance.mjs';
+import { verifyNativeTests, verifyResponsibilityInventory, verifyFacts02Responsibilities, prospectiveCurrentFindings, verifyCurrentDecisions, verifyHostedMetadata, currentIdentity, verifyCurrentLane, bindCurrent, CURRENT_CONTRACT, CURRENT_ROUTE, HISTORICAL_STATE, CURRENT_PROTECTED_TESTS } from '../../scripts/verifyCurrentKitAcceptance.mjs';
 // @ts-expect-error Existing source-checkout path authority is plain ESM.
 import { publicTemporaryRoot } from '../../scripts/run-verification-lane.mjs';
 
@@ -59,6 +59,13 @@ describe('authorized current Kit native semantic verification', () => {
   it('independently compares complete inventories without depending on parallel collection order', () => {
     const f = nativeFixture(), a = [f.listing[0], { ...f.listing[0], name: 'other' }, f.listing[0]], b = [...a].reverse();
     expect(() => verifyResponsibilityInventory(a, b, f.root)).not.toThrow(); b.pop(); expect(() => verifyResponsibilityInventory(a, b, f.root)).toThrow('Stale/filtered');
+  });
+  it('denies absent, filtered, or substituted FACTS02 responsibilities in the formal public listing', () => {
+    const root = process.cwd(), file = path.join(root, 'tests/audits/kitFacts02Managed.integration.test.ts');
+    const substitute = Array.from({ length: 21 }, (_, i) => ({ file, name: 'substituted control ' + i }));
+    for (const listing of [[], substitute.slice(1), substitute]) {
+      expect(() => verifyFacts02Responsibilities(listing, root)).toThrow('required FACTS02 compatibility responsibilities');
+    }
   });
   it('never turns required unavailable coverage into an accepted skip', () => { const f = nativeFixture(); f.native.testResults[0].assertionResults[0].status = 'pending'; expect(f.inspect).toThrow('Required responsibility unavailable'); });
   it('qualifies only the declared physical-platform skips, including native Vitest skipped status', () => {

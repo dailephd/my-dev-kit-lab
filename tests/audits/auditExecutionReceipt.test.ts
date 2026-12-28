@@ -425,3 +425,40 @@ describe("internal audit receipt journal", () => {
     expect(fs.readFileSync(path.join(target, "tests/spec.test.mjs"), "utf8")).toBe('test.only("independent", () => {});\n');
   }, 30_000);
 });
+
+it.skipIf(process.env.LAB_FACTS03_LOCAL_PAIR !== "1")("records observed local distribution and default published runtime separately", async () => {
+  const archive = process.env.LAB_FACTS03_LOCAL_ARCHIVE!;
+  const installation = process.env.LAB_FACTS03_LOCAL_PACKAGE_ROOT!;
+  const expectedLocalDistribution = process.env.LAB_FACTS03_FINAL_PAIR === "1"
+    ? { id: "kit-1.16.4-final-implementation", archiveSha256: "690950a198be4fd6ffbfeef491d5c7028d189ea7062aab6b1834ac457b0f355d" }
+    : { id: "kit-1.16.4-original-correction", archiveSha256: "5921fe240d2cc7868cafdc043801124891766b792e95b06ed1247c15a3612574" };
+  for (const local of [false, true]) {
+    const { workspace, root, argv } = fixture();
+    const pair = local ? ["--kit-archive", archive, "--kit-package-root", installation] : [];
+    await runAuditCommandFromArgs([...argv, ...pair], { evidenceWorkspace: workspace });
+    const [directory] = executions(root);
+    const verified = verifyAuditExecutionReceipts(directory!);
+    const { evidence } = JSON.parse(verified.read("kit-package").toString("utf8"));
+    expect(evidence.facts03Admission).toMatchObject({
+      distribution: {
+        distributionId: local ? expectedLocalDistribution.id : "kit-1.16.4-published",
+        archiveSha256: local ? expectedLocalDistribution.archiveSha256
+          : "30054db7f3b09c04e7aa94c1c2589e59a42d838dc66dc5ef7051a3d98a1e7cc9",
+      },
+      runtime: { runtimeProfileId: local ? "kit-facts03-configured-candidates" : "kit-facts03-predecessor" },
+      archiveObserved: local,
+      memberScope: local ? "archive-members" : "runtime-members",
+    });
+    if (local) expect(evidence.archive.sha256).toBe(evidence.facts03Admission.distribution.archiveSha256);
+    else expect(evidence.archive).toBeNull();
+  }
+}, 120000);
+
+it.each(["--kit-archive", "--kit-package-root"])("rejects the unpaired %s option with native exit 2", async flag => {
+  const { workspace, root, argv } = fixture();
+  const exitCode = await runAuditCommandFromArgs([...argv, flag, workspace], { evidenceWorkspace: workspace });
+  expect(exitCode).toBe(2);
+  const [directory] = executions(root);
+  expect(load(directory!, "failure").evidence).toMatchObject({ exitCode: 2 });
+  expect(fs.existsSync(path.join(directory!, "kit-package.json"))).toBe(false);
+});
