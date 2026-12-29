@@ -252,7 +252,21 @@ export const FACTS03_FINAL_IMPLEMENTATION_KIT = Object.freeze({
   archiveSha256: "690950a198be4fd6ffbfeef491d5c7028d189ea7062aab6b1834ac457b0f355d",
 } satisfies KitCandidateExpectation & Record<string, unknown>);
 
-const FACTS03_PROFILES = [FACTS03_PUBLISHED_KIT, FACTS03_LOCAL_CORRECTION_KIT, FACTS03_FINAL_IMPLEMENTATION_KIT] as const;
+export const FACTS03_CORRECTED_FINAL_IMPLEMENTATION_KIT = Object.freeze({
+  ...FACTS03_FINAL_IMPLEMENTATION_KIT,
+  distributionId: "kit-1.16.4-corrected-final-implementation",
+  baseCommit: "008a0c574278ba002d97fb697db390865b51bccd",
+  sourceTree: "f787434f66a610bb4eef2c799a277602e903ed7a",
+  sourceContentSha256: "0e74dd0b63d67febad21807af2990c71c20c72109f35ecd14cd205067633edeb",
+  archiveIntegrity: "sha512-6tQYrs6c/1xXIZCJFBs1LeXRIN6qS04HhwY56fFhJ0o2xQ/6Ywg4nKQSe1IPmygWKCucK6nN+q5Nq3IK+ASKBw==",
+  archiveSha256: "9d4bcb0a729b65913ac86463c062edd028b5fd0c04ba9fbfeacefbe4d15a77e4",
+  archiveMemberLedgerSha256: "231a761fb28670a2be196c9c7f031831da71e259c5f573d1cbcb881bb8524602",
+} satisfies KitCandidateExpectation & Record<string, unknown>);
+
+const FACTS03_PROFILES = [
+  FACTS03_PUBLISHED_KIT, FACTS03_LOCAL_CORRECTION_KIT, FACTS03_FINAL_IMPLEMENTATION_KIT,
+  FACTS03_CORRECTED_FINAL_IMPLEMENTATION_KIT,
+] as const;
 type Facts03Producer = (typeof FACTS03_PROFILES)[number];
 
 export const FACTS03_SUPPLEMENTS = Object.freeze({
@@ -834,6 +848,13 @@ export function resolveInstalledKitPackage(options: {
   try {
     admission = FACTS03_CATALOG.admit(facts03.distributionId,
       () => resolveKitInstallation(options.installedPackageRoot, facts03, true), archive || undefined);
+    if ("archiveMemberLedgerSha256" in facts03) {
+      const rows = admission.installedMembers.map(member => [member.path, member.size, member.digest] as const)
+        .sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
+      if (sha256Hex(Buffer.from(JSON.stringify(rows))) !== facts03.archiveMemberLedgerSha256) {
+        fail("package-identity", "FACTS03 member ledger differs from the corrected distribution.");
+      }
+    }
   } catch (error) {
     if (error instanceof KitSourceEvidenceAcquisitionError) throw error;
     fail("package-identity", error instanceof Error ? error.message : String(error));
@@ -1711,7 +1732,7 @@ export function assertSourceReferencePremises(
 
 function createKitSourceReader(evidence: KitSourceEvidence, ctx: KitCommandContext, dispose: () => void | Promise<void>,
   testFiles: ProjectInventorySnapshot["testFiles"], rawSourceFiles: ProjectInventorySnapshot["sourceFiles"],
-  inventoryFiles: ProjectInventorySnapshot["files"], qualifiedTestModifierProof: boolean,
+  inventoryFiles: ProjectInventorySnapshot["files"], qualifiedNonSemanticRawContent: boolean, qualifiedTestModifierProof: boolean,
   facts03?: Facts03Producer, powerShellOrigins: ReadonlySet<string> = new Set()): KitSourceReader {
   const cache = new Map<string, Promise<KitOccurrence>>();
   // A fresh stream frame is required for repeated predicates, especially
@@ -1729,6 +1750,7 @@ function createKitSourceReader(evidence: KitSourceEvidence, ctx: KitCommandConte
   const contents = new Map<string, Promise<string>>();
   const rawTestContents = new Map<string, AuthenticatedRawTestObservation>();
   const testFileByPath = new Map(testFiles.map(file => [file.relativePath, file]));
+  const rawSourceByPath = new Map(rawSourceFiles.map(file => [file.relativePath, file]));
   const r3 = (ctx.pkg.cliSha256 === QUALIFIED_B3_P1_KIT.cliSha256 ||
     facts03Admissions.has(ctx.pkg) || QUALIFIED_MODERN_CLI_DIGESTS.includes(ctx.pkg.cliSha256) ||
     QUALIFIED_FACTS02_CLI_DIGESTS.includes(ctx.pkg.cliSha256) ||
@@ -1740,13 +1762,19 @@ function createKitSourceReader(evidence: KitSourceEvidence, ctx: KitCommandConte
   const readRawTestObservation = (filePath: string): AuthenticatedRawTestObservation => {
     if (closed) fail("invalid-request", "The per-audit Kit reader is closed.");
     validateKitRelativePath(filePath, "raw test content file");
-    const input = testFileByPath.get(filePath);
+    const rawSource = rawSourceByPath.get(filePath);
+    const input = rawSource ?? testFileByPath.get(filePath);
     if (!input) return { kind: "UNAVAILABLE" };
     const file = inventoryByPath.get(filePath);
     if (!file) fail("selection-incomplete", `Required file ${filePath} is missing from validated selected inventory.`);
     if (input.sizeBytes !== file.sizeBytes) fail("stale-evidence", `${filePath} size differs from Lab's inventory.`);
-    if (!file.contentSha256 || file.sizeBytes > 200000 || file.status !== "unsupported" ||
-        evidence.fileEvidence.has(filePath) && !filePath.endsWith(".json")) return { kind: "UNAVAILABLE" };
+    if (file.sizeBytes > 200000) return { kind: "UNAVAILABLE" };
+    if (rawSource) {
+      assertKitNonSemanticRawContent(file, qualifiedNonSemanticRawContent);
+    } else if (!file.contentSha256 || file.status !== "unsupported" ||
+        evidence.fileEvidence.has(filePath) && !filePath.endsWith(".json")) {
+      return { kind: "UNAVAILABLE" };
+    }
 
     const bytes = assertFresh(file);
     const cached = rawTestContents.get(filePath);
@@ -1754,7 +1782,7 @@ function createKitSourceReader(evidence: KitSourceEvidence, ctx: KitCommandConte
     const text = bytes.toString("utf8");
     const observation: AuthenticatedRawTestObservation = !bytes.includes(0) && Buffer.from(text, "utf8").equals(bytes)
       ? { kind: "AUTHENTICATED_TEXT", text }
-      : { kind: "AUTHENTICATED_NON_TEXT" };
+      : rawSource ? { kind: "UNAVAILABLE" } : { kind: "AUTHENTICATED_NON_TEXT" };
     rawTestContents.set(filePath, observation);
     return observation;
   };
@@ -1786,13 +1814,13 @@ function createKitSourceReader(evidence: KitSourceEvidence, ctx: KitCommandConte
       if (!file.contentSha256 || file.sizeBytes > 200000) fail("capability-insufficient", `${filePath} lacks bounded authenticated text evidence.`);
       return file;
     }
-    if (evidence.fileEvidence.has(filePath) || powerShellOrigins.has(filePath)) return file;
-    const rawSourceFile = rawSourceFiles.find((entry) => entry.relativePath === filePath);
+    const rawSourceFile = rawSourceByPath.get(filePath);
     if (rawSourceFile) {
       if (rawSourceFile.sizeBytes !== file.sizeBytes) fail("stale-evidence", `${filePath} size differs from Lab's inventory.`);
-      assertKitNonSemanticRawContent(file, NON_SEMANTIC_RAW_CONTENT_PROFILES.has(ctx.pkg.cliSha256));
+      assertKitNonSemanticRawContent(file, qualifiedNonSemanticRawContent);
       return file;
     }
+    if (evidence.fileEvidence.has(filePath) || powerShellOrigins.has(filePath)) return file;
     const testFile = testFiles.find((entry) => entry.relativePath === filePath);
     if (!jsonRawLiteralContent || !testFile || !filePath.endsWith(".json")) {
       fail("selection-incomplete", `Required file ${filePath} is not validated selected evidence.`);
@@ -1934,6 +1962,13 @@ function createKitSourceReader(evidence: KitSourceEvidence, ctx: KitCommandConte
   function readAuthenticatedContent(filePath: string, fixtureOnly = false): Promise<string> {
     if (closed) fail("invalid-request", "The per-audit Kit reader is closed.");
     const file = selectedFile(filePath);
+    if (rawSourceByPath.has(filePath)) {
+      const raw = readRawTestObservation(filePath);
+      if (raw.kind !== "AUTHENTICATED_TEXT") {
+        fail("capability-insufficient", `${filePath} lacks bounded authenticated raw-source text.`);
+      }
+      return Promise.resolve(raw.text);
+    }
     const fixtureJson = fixtureOnly && filePath.endsWith(".json");
     if (fixtureOnly && !fixtureJson && (!["parsed", "partial"].includes(file.status) ||
         !SOURCE_LANGUAGES.has(file.language) || file.lineCount === null || !file.contentSha256)) {
@@ -2548,6 +2583,7 @@ export async function collectKitSourceFacts(
   const pkg = resolveInstalledKitPackage({ installedPackageRoot: deps.installedPackageRoot, expectation,
     qualifiedArchivePath: deps.qualifiedArchivePath });
   const admission = facts03Admissions.get(pkg);
+  const qualifiedNonSemanticRawContent = !!admission || NON_SEMANTIC_RAW_CONTENT_PROFILES.has(pkg.cliSha256);
   const facts03 = admission && FACTS03_PROFILES.find(profile => profile.distributionId === admission.distribution.distributionId)!;
   if (archive && admission && archive.sha256 !== admission.distribution.archiveSha256)
     fail("package-identity", "Observed receipt archive differs from the admitted distribution.");
@@ -2651,7 +2687,7 @@ export async function collectKitSourceFacts(
             if (!powerShellOrigins.has(entry.relativePath) && !labRequiresKitFacts(entry) && !rawConfigFiles.includes(entry)) {
               assertRequiredCapabilities(record, request.capabilitiesForPath?.(record.path) ?? request.requiredCapabilities);
               if (rawSourcePaths.includes(entry.relativePath)) {
-                assertKitNonSemanticRawContent(record, !!admission || NON_SEMANTIC_RAW_CONTENT_PROFILES.has(pkg.cliSha256));
+                assertKitNonSemanticRawContent(record, qualifiedNonSemanticRawContent);
               } else {
                 assertKitJsonRawContent(record, isProofProfile(expectation) ||
                   JSON_RAW_CONTENT_PROFILES[pkg.cliSha256] === "selected-test-json-v1");
@@ -2705,7 +2741,7 @@ export async function collectKitSourceFacts(
         await close();
         if (ownedWorkDir) fs.rmSync(workDir, { recursive: true, force: true });
       }, request.inventory.testFiles, rawSourceFiles, request.inventory.files,
-      playwrightModifierProfile(pkg, expectation, deps) !== undefined, facts03, powerShellOrigins);
+      qualifiedNonSemanticRawContent, playwrightModifierProfile(pkg, expectation, deps) !== undefined, facts03, powerShellOrigins);
       request.onReader(reader);
       readerIssued = true;
     }

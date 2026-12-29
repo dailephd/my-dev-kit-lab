@@ -5,7 +5,8 @@ import { syncBuiltinESMExports } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { collectKitSourceFacts, QUALIFIED_B3_P1_KIT, QUALIFIED_B5_P1_R7A_KIT, QUALIFIED_PUBLISHED_KIT } from "../../src/audits/core/kitSourceProvider.js";
+import { collectKitSourceFacts, FACTS03_CORRECTED_FINAL_IMPLEMENTATION_KIT, FACTS03_LOCAL_CORRECTION_KIT,
+  FACTS03_PUBLISHED_KIT, QUALIFIED_B3_P1_KIT, QUALIFIED_B5_P1_R7A_KIT, QUALIFIED_PUBLISHED_KIT } from "../../src/audits/core/kitSourceProvider.js";
 import { reserveAuditExecution, verifyAuditExecutionReceipts } from "../../src/audits/core/auditExecutionReceipt.js";
 import { scanProjectInventory } from "../../src/audits/core/projectInventory.js";
 import { runAuditCommandFromArgs } from "../../src/commands/runAuditCommand.js";
@@ -430,8 +431,7 @@ it.skipIf(process.env.LAB_FACTS03_LOCAL_PAIR !== "1")("records observed local di
   const archive = process.env.LAB_FACTS03_LOCAL_ARCHIVE!;
   const installation = process.env.LAB_FACTS03_LOCAL_PACKAGE_ROOT!;
   const expectedLocalDistribution = process.env.LAB_FACTS03_FINAL_PAIR === "1"
-    ? { id: "kit-1.16.4-final-implementation", archiveSha256: "690950a198be4fd6ffbfeef491d5c7028d189ea7062aab6b1834ac457b0f355d" }
-    : { id: "kit-1.16.4-original-correction", archiveSha256: "5921fe240d2cc7868cafdc043801124891766b792e95b06ed1247c15a3612574" };
+    ? FACTS03_CORRECTED_FINAL_IMPLEMENTATION_KIT : FACTS03_LOCAL_CORRECTION_KIT;
   for (const local of [false, true]) {
     const { workspace, root, argv } = fixture();
     const pair = local ? ["--kit-archive", archive, "--kit-package-root", installation] : [];
@@ -441,11 +441,10 @@ it.skipIf(process.env.LAB_FACTS03_LOCAL_PAIR !== "1")("records observed local di
     const { evidence } = JSON.parse(verified.read("kit-package").toString("utf8"));
     expect(evidence.facts03Admission).toMatchObject({
       distribution: {
-        distributionId: local ? expectedLocalDistribution.id : "kit-1.16.4-published",
-        archiveSha256: local ? expectedLocalDistribution.archiveSha256
-          : "30054db7f3b09c04e7aa94c1c2589e59a42d838dc66dc5ef7051a3d98a1e7cc9",
+        distributionId: local ? expectedLocalDistribution.distributionId : FACTS03_PUBLISHED_KIT.distributionId,
+        archiveSha256: local ? expectedLocalDistribution.archiveSha256 : FACTS03_PUBLISHED_KIT.archiveSha256,
       },
-      runtime: { runtimeProfileId: local ? "kit-facts03-configured-candidates" : "kit-facts03-predecessor" },
+      runtime: { runtimeProfileId: local ? expectedLocalDistribution.runtimeProfileId : FACTS03_PUBLISHED_KIT.runtimeProfileId },
       archiveObserved: local,
       memberScope: local ? "archive-members" : "runtime-members",
     });

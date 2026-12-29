@@ -314,6 +314,10 @@ IGNORED/GENERATED/PRIVATE OUTPUT POLICY
 - Do not add new generated-output roots if an existing output owner can be used. Output destinations must be resolved via LabExecutionContext / existing command paths; never write into inspected target or installed package by default.
 - Security scanners / Gradle / browser/network external operations must preserve each subsystem's opt-in and non-destructive behavior.
 
+FACTS03 STEP 5A-F2 CORRECTED FINAL PAIR
+-------------------------------------
+- The Lab producer-admission and qualification owners use .my-dev-kit-workflow/tmp/f03/final-kit-pair-corrected/ under the canonical Lab root. archives/ owns the exact imported Kit tarball, consumer/ owns its independently installed runtime, evidence/ owns the installed qualification, catalog admission and Lab candidate seal. scratch/, npm-cache/ and test-output/ contain task-local verification resources.
+- This corrected final-pair root and its contents are create-only, local-only and protected. Retain all predecessor roots, installations and evidence. These outputs are excluded from Git and npm.
 MANDATORY FILE-PLACEMENT DECISION BEFORE EACH CHANGE
 ----------------------------------------------------
 A. Is this end-user capability logic? Place in existing src/<owner>/, not scripts/, docs/, tests/, benchmarks/.

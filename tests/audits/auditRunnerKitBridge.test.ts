@@ -32,7 +32,7 @@ import {
 } from "../../src/audits/core/auditRegistry.js";
 import { runAudit } from "../../src/audits/core/auditRunner.js";
 import { KitSourceEvidenceAcquisitionError } from "../../src/audits/core/kitSourceEvidence.js";
-import { FACTS03_FINAL_IMPLEMENTATION_KIT, FACTS03_LOCAL_CORRECTION_KIT, FACTS03_PUBLISHED_KIT, QUALIFIED_CURRENT_PUBLISHED_KIT, QUALIFIED_PUBLISHED_KIT,
+import { FACTS03_CORRECTED_FINAL_IMPLEMENTATION_KIT, FACTS03_FINAL_IMPLEMENTATION_KIT, FACTS03_LOCAL_CORRECTION_KIT, FACTS03_PUBLISHED_KIT, QUALIFIED_CURRENT_PUBLISHED_KIT, QUALIFIED_PUBLISHED_KIT,
   resolveInstalledKitPackage, resolveQualifiedKitArchive, type KitCommandRunner } from "../../src/audits/core/kitSourceProvider.js";
 import { runAuditCommandFromArgs } from "../../src/commands/runAuditCommand.js";
 import { runMeasuredCommand } from "../../src/core/runMeasuredCommand.js";
@@ -102,7 +102,7 @@ beforeEach(() => {
 // public CI has no access to these implementation-only inputs.
 describe.skipIf(process.env.LAB_FACTS03_LOCAL_PAIR !== "1")("FACTS03 exact local pair", () => {
   const expected = process.env.LAB_FACTS03_FINAL_PAIR === "1"
-    ? FACTS03_FINAL_IMPLEMENTATION_KIT : FACTS03_LOCAL_CORRECTION_KIT;
+    ? FACTS03_CORRECTED_FINAL_IMPLEMENTATION_KIT : FACTS03_LOCAL_CORRECTION_KIT;
 
   function bindings() {
     const archive = process.env.LAB_FACTS03_LOCAL_ARCHIVE;
@@ -129,6 +129,26 @@ describe.skipIf(process.env.LAB_FACTS03_LOCAL_PAIR !== "1")("FACTS03 exact local
     expect(() => resolveQualifiedKitArchive(archive, root)).toThrow(/tree-sitter-rust-orchard/);
     fs.appendFileSync(path.join(root, "dist/cli.js"), "changed");
     expect(() => resolveQualifiedKitArchive(archive, root)).toThrow(/CLI SHA-256/);
+  });
+
+  it.runIf(process.env.LAB_FACTS03_FINAL_PAIR === "1")("retains both prior pairs and rejects actual cross-pair and superseded bytes", () => {
+    const { archive, installed, deps } = bindings();
+    expect(deps.expectation).toBe(FACTS03_CORRECTED_FINAL_IMPLEMENTATION_KIT);
+    for (const [previous, previousArchive, previousInstalled] of [
+      [FACTS03_LOCAL_CORRECTION_KIT, process.env.LAB_FACTS03_ORIGINAL_ARCHIVE, process.env.LAB_FACTS03_ORIGINAL_PACKAGE_ROOT],
+      [FACTS03_FINAL_IMPLEMENTATION_KIT, process.env.LAB_FACTS03_PRIOR_FINAL_ARCHIVE, process.env.LAB_FACTS03_PRIOR_FINAL_PACKAGE_ROOT],
+    ] as const) {
+      if (!previousArchive || !previousInstalled) throw new Error("The retained historical pair is required.");
+      expect(resolveQualifiedKitArchive(previousArchive, previousInstalled).expectation).toBe(previous);
+      expect(previous.runtimeProfileId).toBe(expected.runtimeProfileId);
+      expect(() => resolveQualifiedKitArchive(previousArchive, installed)).toThrow(/exact selected archive/);
+      expect(() => resolveQualifiedKitArchive(archive, previousInstalled)).toThrow(/exact selected archive/);
+    }
+    const superseded = process.env.LAB_FACTS03_SUPERSEDED_ARCHIVE;
+    if (!superseded) throw new Error("The superseded distribution is required.");
+    const bytes = fs.readFileSync(superseded);
+    expect(createHash("sha256").update(bytes).digest("hex")).toBe("03e3fce0eb1d9b5dc7910f0578cc0cda0d528f89a185f5f4b4e769764665f439");
+    expect(() => resolveQualifiedKitArchive(superseded, installed)).toThrow(/does not match a qualified local archive/);
   });
 
   it.each(["standalone", "batch", "stream"])("qualifies the configured family and retains an open sibling through %s", async mode => {

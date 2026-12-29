@@ -6,6 +6,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { scanProjectInventory } from "../../src/audits/core/projectInventory.js";
 import { kitPredicateContent } from "../../src/audits/codeRot/utils/sourceFactsLookup.js";
 import {
+  FACTS03_CORRECTED_FINAL_IMPLEMENTATION_KIT,
+  FACTS03_LOCAL_CORRECTION_KIT,
   FACTS03_PUBLISHED_KIT,
   QUALIFIED_KIT_CANDIDATE,
   QUALIFIED_PUBLISHED_KIT,
@@ -1896,6 +1898,40 @@ it("consumes FACTS03 through the managed reader without inheriting legacy extern
 }, 120000);
 
 describe.skipIf(process.env.LAB_FACTS03_LOCAL_PAIR !== "1")("FACTS03 admitted execution binding", () => {
+  it("keeps generated and vendor content raw-only under both admitted FACTS03 producers", async () => {
+    const generated = "generated/schema.ts";
+    const vendor = "vendor/lib.py";
+    const contents = {
+      [generated]: "// npm run generated-probe\nexport const schema = 1;\n",
+      [vendor]: "# npm run vendor-probe\ndef helper():\n    return 1\n",
+    };
+    const local = resolveQualifiedKitArchive(process.env.LAB_FACTS03_LOCAL_ARCHIVE!, process.env.LAB_FACTS03_LOCAL_PACKAGE_ROOT!);
+    for (const deps of [{}, local]) {
+      const project = tempDir("facts03-generated-vendor");
+      writeFiles(project, contents);
+      let reader: KitSourceReader | undefined;
+      try {
+        const snapshot = await collectKitSourceFacts({
+          targetRoot: project, inventory: scanProjectInventory(project), includeScriptsRoot: false,
+          requiredPaths: [generated, vendor], requiredCapabilities: [], capabilitiesForPath: () => [],
+          onReader: value => { reader = value; },
+        }, { ...deps, workDir: tempDir("facts03-generated-vendor-work") });
+        expect(snapshot.files.map(file => file.relativePath)).toEqual([]);
+        for (const [file, text] of Object.entries(contents)) {
+          expect(reader!.selectedFile(file).status).toBe("parsed");
+          expect(reader!.authenticatedRawTestContent!(file)).toBe(text);
+        }
+        fs.writeFileSync(path.join(project, generated), contents[generated].replace("= 1", "= 2"));
+        expect(() => reader!.authenticatedRawTestContent!(generated)).toThrow(/bytes changed/);
+        expect(reader!.authenticatedRawTestObservation!(generated)).toEqual({ kind: "UNAVAILABLE" });
+        fs.unlinkSync(path.join(project, vendor));
+        expect(reader!.authenticatedRawTestObservation!(vendor)).toEqual({ kind: "UNAVAILABLE" });
+      } finally {
+        await reader?.dispose();
+      }
+    }
+  }, 120000);
+
   it("qualifies an outside-selection competitor and rejects cross-distribution reuse", async () => {
     const local = resolveQualifiedKitArchive(process.env.LAB_FACTS03_LOCAL_ARCHIVE!, process.env.LAB_FACTS03_LOCAL_PACKAGE_ROOT!);
     const project = tempDir("facts03-distribution-binding");
@@ -1920,8 +1956,9 @@ describe.skipIf(process.env.LAB_FACTS03_LOCAL_PAIR !== "1")("FACTS03 admitted ex
       const validated = corrected.validateFacts03Acquisition!(selection, acquired!);
       if (validated.status !== "VALIDATED" || validated.value.member !== "destinationDomainProof")
         throw new Error(JSON.stringify(validated));
-      expect(validated.request.producer.distributionId).toBe(process.env.LAB_FACTS03_FINAL_PAIR === "1"
-        ? "kit-1.16.4-final-implementation" : "kit-1.16.4-original-correction");
+      const expected = process.env.LAB_FACTS03_FINAL_PAIR === "1"
+        ? FACTS03_CORRECTED_FINAL_IMPLEMENTATION_KIT : FACTS03_LOCAL_CORRECTION_KIT;
+      expect(validated.request.producer.distributionId).toBe(expected.distributionId);
       expect(validated.value.proof.selectedTargetUpperBound).toBeNull();
       expect(validated.value.proof.alternatives).toEqual(expect.arrayContaining([
         expect.objectContaining({ physicalEntries: expect.arrayContaining([
