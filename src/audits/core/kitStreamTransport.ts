@@ -1,3 +1,4 @@
+import { performance } from "node:perf_hooks";
 import type { MeasuredCommandInteraction, MeasuredCommandResult } from "../../core/runMeasuredCommand.js";
 import { type KitBatchFamily, type KitBatchSelector, validateKitBatchResponse } from "./kitBatchTransport.js";
 import { KitSourceEvidenceAcquisitionError, sha256Hex } from "./kitSourceEvidence.js";
@@ -25,6 +26,7 @@ type Session = {
   active?: Active;
   timeout?: NodeJS.Timeout;
   idle?: NodeJS.Timeout;
+  retireAt?: number;
   closing: boolean;
   expectedExit: 0 | 2;
   done: Promise<void>;
@@ -171,6 +173,7 @@ export function createKitStreamTransport(options: {
         active.resolve(result.response);
       }
       if (poisoned === undefined) {
+        session.retireAt = performance.now() + IDLE_RETIRE_MS;
         session.idle = setTimeout(() => retire(session, "idle"), IDLE_RETIRE_MS);
         queueMicrotask(() => pump(session.family));
       }
@@ -199,7 +202,8 @@ export function createKitStreamTransport(options: {
       onStderr: () => fail(transportError("Unexpected Kit session stderr."), family),
     }, AbortSignal.any([options.signal, controller.signal]))).then(result => {
       emit(family, { type: "closed", exit: result.exitCode, ...(result.error && { reason: result.error }) });
-      if (poisoned === undefined && (!session.closing || session.active || session.buffered ||
+      const idleExpired = session.retireAt !== undefined && performance.now() >= session.retireAt;
+      if (poisoned === undefined && (!(session.closing || idleExpired) || session.active || session.buffered ||
           result.exitCode !== session.expectedExit || result.error || result.timedOut || result.outputLimit || result.signal)) {
         fail(transportError(session.buffered ? "Kit session truncated its final response." :
           "Kit session ended unexpectedly (exit " + (result.exitCode ?? "none") + ")."), family);
@@ -219,7 +223,9 @@ export function createKitStreamTransport(options: {
     const session = sessions.get(family) ?? start(family);
     if (!session.pipe || session.active || session.closing) return;
     if (session.frames === limit) { retire(session, "frame-limit"); return; }
+    if (session.retireAt !== undefined && performance.now() >= session.retireAt) { retire(session, "idle"); return; }
     clearTimeout(session.idle);
+    session.retireAt = undefined;
     const job = queue.shift()!;
     const { requestId, item, bytes } = job;
     session.frames++;

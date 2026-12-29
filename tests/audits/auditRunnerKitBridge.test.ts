@@ -32,7 +32,7 @@ import {
 } from "../../src/audits/core/auditRegistry.js";
 import { runAudit } from "../../src/audits/core/auditRunner.js";
 import { KitSourceEvidenceAcquisitionError } from "../../src/audits/core/kitSourceEvidence.js";
-import { FACTS03_CORRECTED_FINAL_IMPLEMENTATION_KIT, FACTS03_FINAL_IMPLEMENTATION_KIT, FACTS03_LOCAL_CORRECTION_KIT, FACTS03_PUBLISHED_KIT, QUALIFIED_CURRENT_PUBLISHED_KIT, QUALIFIED_PUBLISHED_KIT,
+import { FACTS03_C4_FINAL_IMPLEMENTATION_KIT, FACTS03_CORRECTED_FINAL_IMPLEMENTATION_KIT, FACTS03_FINAL_IMPLEMENTATION_KIT, FACTS03_LOCAL_CORRECTION_KIT, FACTS03_PUBLISHED_KIT, QUALIFIED_CURRENT_PUBLISHED_KIT, QUALIFIED_PUBLISHED_KIT,
   resolveInstalledKitPackage, resolveQualifiedKitArchive, type KitCommandRunner } from "../../src/audits/core/kitSourceProvider.js";
 import { runAuditCommandFromArgs } from "../../src/commands/runAuditCommand.js";
 import { runMeasuredCommand } from "../../src/core/runMeasuredCommand.js";
@@ -102,7 +102,7 @@ beforeEach(() => {
 // public CI has no access to these implementation-only inputs.
 describe.skipIf(process.env.LAB_FACTS03_LOCAL_PAIR !== "1")("FACTS03 exact local pair", () => {
   const expected = process.env.LAB_FACTS03_FINAL_PAIR === "1"
-    ? FACTS03_CORRECTED_FINAL_IMPLEMENTATION_KIT : FACTS03_LOCAL_CORRECTION_KIT;
+    ? FACTS03_C4_FINAL_IMPLEMENTATION_KIT : FACTS03_LOCAL_CORRECTION_KIT;
 
   function bindings() {
     const archive = process.env.LAB_FACTS03_LOCAL_ARCHIVE;
@@ -131,18 +131,25 @@ describe.skipIf(process.env.LAB_FACTS03_LOCAL_PAIR !== "1")("FACTS03 exact local
     expect(() => resolveQualifiedKitArchive(archive, root)).toThrow(/CLI SHA-256/);
   });
 
-  it.runIf(process.env.LAB_FACTS03_FINAL_PAIR === "1")("retains both prior pairs and rejects actual cross-pair and superseded bytes", () => {
+  it.runIf(process.env.LAB_FACTS03_FINAL_PAIR === "1")("admits all three historical pairs and rejects cross-pair and superseded bytes", () => {
     const { archive, installed, deps } = bindings();
-    expect(deps.expectation).toBe(FACTS03_CORRECTED_FINAL_IMPLEMENTATION_KIT);
+    expect(deps.expectation).toBe(FACTS03_C4_FINAL_IMPLEMENTATION_KIT);
+    expect(expected.runtimeProfileId).toBe("kit-facts03-configured-candidates-c4-stream");
+    const predecessorInstalled = process.env.LAB_FACTS03_C4_PREDECESSOR_PACKAGE_ROOT;
     for (const [previous, previousArchive, previousInstalled] of [
       [FACTS03_LOCAL_CORRECTION_KIT, process.env.LAB_FACTS03_ORIGINAL_ARCHIVE, process.env.LAB_FACTS03_ORIGINAL_PACKAGE_ROOT],
       [FACTS03_FINAL_IMPLEMENTATION_KIT, process.env.LAB_FACTS03_PRIOR_FINAL_ARCHIVE, process.env.LAB_FACTS03_PRIOR_FINAL_PACKAGE_ROOT],
+      [FACTS03_CORRECTED_FINAL_IMPLEMENTATION_KIT, process.env.LAB_FACTS03_C4_PREDECESSOR_ARCHIVE, predecessorInstalled],
     ] as const) {
       if (!previousArchive || !previousInstalled) throw new Error("The retained historical pair is required.");
       expect(resolveQualifiedKitArchive(previousArchive, previousInstalled).expectation).toBe(previous);
-      expect(previous.runtimeProfileId).toBe(expected.runtimeProfileId);
-      expect(() => resolveQualifiedKitArchive(previousArchive, installed)).toThrow(/exact selected archive/);
-      expect(() => resolveQualifiedKitArchive(archive, previousInstalled)).toThrow(/exact selected archive/);
+      expect(previous.runtimeProfileId).toBe("kit-facts03-configured-candidates");
+      expect(previous.distributionId).not.toBe(expected.distributionId);
+      expect(() => resolveQualifiedKitArchive(previousArchive, installed)).toThrow(/CLI SHA-256|exact selected archive/);
+      expect(() => resolveQualifiedKitArchive(archive, previousInstalled)).toThrow(/CLI SHA-256|exact selected archive/);
+      if (previous !== FACTS03_CORRECTED_FINAL_IMPLEMENTATION_KIT) {
+        expect(() => resolveQualifiedKitArchive(previousArchive, predecessorInstalled!)).toThrow(/exact selected archive/);
+      }
     }
     const superseded = process.env.LAB_FACTS03_SUPERSEDED_ARCHIVE;
     if (!superseded) throw new Error("The superseded distribution is required.");
@@ -175,7 +182,7 @@ describe.skipIf(process.env.LAB_FACTS03_LOCAL_PAIR !== "1")("FACTS03 exact local
       kitSourceProviderDependencies: { ...deps, disableStream: mode !== "stream", disableBatch: mode === "standalone" },
     });
     expect(result.predicateCoverage?.context).toMatchObject({ archiveSha256: expected.archiveSha256,
-      cliSha256: FACTS03_LOCAL_CORRECTION_KIT.cliSha256 });
+      cliSha256: expected.cliSha256 });
     expect(result.exitCode).toBe(2);
     const evidence = result.coverage!.filter(record => record.attribution?.evidenceProfiles?.includes("P03"));
     expect(evidence.some(record => record.reason.includes("src/peer.ts"))).toBe(true);
@@ -232,7 +239,7 @@ describe.skipIf(process.env.LAB_FACTS03_LOCAL_PAIR !== "1")("FACTS03 exact local
         attribution: expect.objectContaining({ boundState: "OPEN", span: expect.objectContaining({ startLine: line }) }) }));
     }
     expect(coverage.context).toMatchObject({ archiveSha256: expected.archiveSha256,
-      cliSha256: FACTS03_LOCAL_CORRECTION_KIT.cliSha256 });
+      cliSha256: expected.cliSha256 });
     expect(result.exitCode).toBe(2);
     expect(coverage.coverageCompletenessStatus).toBe("INCOMPLETE");
   }, 120000);

@@ -55,6 +55,16 @@ const REVIEWED_LOCAL_HTTP_SITES = [
 // The tutorialSession identity is the verified LF form of the reviewed CRLF text.
 const sourceDigest = (content: string): string => createHash("sha256").update(content.replace(/\r\n/g, "\n"), "utf8").digest("hex");
 
+// Exact source evidence binds these two calls to query's lexical parameter.
+// The three callers supply local Kit operations: two runKitQuery closures and
+// fetchProof, whose body also calls runKitQuery. A changed source identity
+// cannot prove either the binding or its origin and falls back to the scan.
+const KIT_QUERY_CALLBACK = {
+  path: "src/audits/core/kitSourceProvider.ts",
+  sha256: "13306cf6af604aa31b5b760fe3d4ffadb01f3cfb97a713cb8d2078d9f19d8bbb",
+  callOffsets: new Set([96146, 96195]),
+};
+
 type NetworkMatch = {
   id: string;
   file: string;
@@ -66,6 +76,8 @@ type NetworkMatch = {
 
 function scanFileForNetworkApis(relativePath: string, content: string): NetworkMatch[] {
   const matches: NetworkMatch[] = [];
+  const localQueryCallback = relativePath === KIT_QUERY_CALLBACK.path && sourceDigest(content) === KIT_QUERY_CALLBACK.sha256;
+  if (localQueryCallback) content = content.replace(/\r\n/g, "\n");
   const intentional = isKnownIntentionalPath(relativePath);
   for (const { id, regex } of NETWORK_API_PATTERNS) {
     const re = new RegExp(regex.source, regex.flags);
@@ -75,6 +87,7 @@ function scanFileForNetworkApis(relativePath: string, content: string): NetworkM
         re.lastIndex += 1;
         continue;
       }
+      if (localQueryCallback && id === "fetch-call" && KIT_QUERY_CALLBACK.callOffsets.has(match.index)) continue;
       matches.push({ id, file: relativePath, line: lineNumberAt(content, match.index), intentional });
     }
   }

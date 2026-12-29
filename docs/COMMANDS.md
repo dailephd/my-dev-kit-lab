@@ -893,7 +893,7 @@ Current options:
 
 Source-dependent selections in published Lab 0.11.1 resolve exact Kit 1.16.1. In the v0.11.2 development checkout, the same command resolves exact Kit 1.16.4 from Lab's dependencies.
 
-The existing `--kit-archive <file>` and `--kit-package-root <directory>` options are required together. Lab admits the authorized archive and its physical installation, checks the qualified runtime and binds the resulting identity to managed evidence. Matching executable bytes alone do not authorize a different archive. The corrective local Kit package also reports 1.16.4 and has a distinct distribution identity. Normal published Kit installation needs no retained tarball. The checkout and installed CLI share the audit command owner, with supplementary proof requests internal to the provider.
+The existing `--kit-archive <file>` and `--kit-package-root <directory>` options are required together. Lab admits the authorized archive and its physical installation, checks the qualified runtime and binds the resulting identity to managed evidence. Matching executable bytes alone do not authorize a different archive. The C4 Kit package reports 1.16.4 and has its own distribution and stream runtime identities. Normal published Kit installation needs no retained tarball. The checkout and installed CLI share the audit command owner, with supplementary proof requests internal to the provider.
 
 For an audit with complete applicable mandatory coverage, exit 0 means the configured finding threshold was not breached and exit 1 means it was breached. Exit 2 means mandatory incomplete coverage or fatal execution or acquisition failure. `--fail-on none` disables the finding threshold while mandatory evidence requirements still apply.
 

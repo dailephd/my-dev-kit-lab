@@ -263,9 +263,23 @@ export const FACTS03_CORRECTED_FINAL_IMPLEMENTATION_KIT = Object.freeze({
   archiveMemberLedgerSha256: "231a761fb28670a2be196c9c7f031831da71e259c5f573d1cbcb881bb8524602",
 } satisfies KitCandidateExpectation & Record<string, unknown>);
 
+export const FACTS03_C4_FINAL_IMPLEMENTATION_KIT = Object.freeze({
+  ...FACTS03_CORRECTED_FINAL_IMPLEMENTATION_KIT,
+  distributionId: "kit-1.16.4-c4-final-implementation",
+  runtimeProfileId: "kit-facts03-configured-candidates-c4-stream",
+  baseCommit: "22d8ec9638a91215f1c515d85cbe2bf4a7a55c57",
+  sourceTree: "ac9a8863177fae8859f62a1089d6e8e4b629bde9",
+  sourceContentSha256: "997de02d0ad03790cf2c901a524531f97615aa15fc2cc4311a99cb41dd42ba9e",
+  archiveIntegrity: "sha512-9pu5ntYP4IYh2Z2FpJDD9QJqqQh7QGlhSVILvecmVd7trPtJ5XMAejZjgLbmCw11P0ZYzLFpjTUK5AFmcAe5zQ==",
+  archiveSha256: "5a2abd2a2704304086974f9920834e49de3cb72613afb4ca4f1bf9597d1e78af",
+  archiveMemberCount: 60,
+  archiveMemberLedgerSha256: "f87556bb2acced3a2137126c5a510eb928cf54313f0b77d43d60e2d23f96a40d",
+  cliSha256: "3484bef232b32da3bf17ff53ee504c5f8ce0ec6f5503abf799635852243413f0",
+} satisfies KitCandidateExpectation & Record<string, unknown>);
+
 const FACTS03_PROFILES = [
   FACTS03_PUBLISHED_KIT, FACTS03_LOCAL_CORRECTION_KIT, FACTS03_FINAL_IMPLEMENTATION_KIT,
-  FACTS03_CORRECTED_FINAL_IMPLEMENTATION_KIT,
+  FACTS03_CORRECTED_FINAL_IMPLEMENTATION_KIT, FACTS03_C4_FINAL_IMPLEMENTATION_KIT,
 ] as const;
 type Facts03Producer = (typeof FACTS03_PROFILES)[number];
 
@@ -317,6 +331,12 @@ const CORRECTED_RUNTIME: QualifiedKitRuntime = {
   destinationValidation: "configured-candidates",
 };
 
+const C4_RUNTIME: QualifiedKitRuntime = {
+  ...CORRECTED_RUNTIME,
+  runtimeProfileId: FACTS03_C4_FINAL_IMPLEMENTATION_KIT.runtimeProfileId,
+  executable: { path: "dist/cli.js", size: 2161199, digest: FACTS03_C4_FINAL_IMPLEMENTATION_KIT.cliSha256 },
+};
+
 const FACTS03_CATALOG = createKitProducerCatalog(FACTS03_PROFILES.map(profile => ({
   distributionId: profile.distributionId,
   distributionKind: "releaseTag" in profile ? "PUBLISHED" : "QUALIFIED_LOCAL",
@@ -326,9 +346,9 @@ const FACTS03_CATALOG = createKitProducerCatalog(FACTS03_PROFILES.map(profile =>
     ? { releaseTag: profile.releaseTag, sourceSha: profile.sourceSha, sourceTree: profile.sourceTree }
     : { baseCommit: profile.baseCommit, sourceContentSha256: profile.sourceContentSha256,
       ...("sourceTree" in profile ? { sourceTree: profile.sourceTree } : {}) },
-  packageMemberManifest: { archiveMemberCount: 60 },
+  packageMemberManifest: { archiveMemberCount: "archiveMemberCount" in profile ? profile.archiveMemberCount : 60 },
   runtimeProfileId: profile.runtimeProfileId,
-})), [PUBLISHED_RUNTIME, CORRECTED_RUNTIME]);
+})), [PUBLISHED_RUNTIME, CORRECTED_RUNTIME, C4_RUNTIME]);
 
 const facts03Admissions = new WeakMap<InstalledKitPackage, AdmittedKitProducer>();
 const facts03EvidenceAdmissions = new WeakMap<KitSourceEvidence, AdmittedKitProducer>();

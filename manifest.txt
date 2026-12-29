@@ -314,10 +314,21 @@ IGNORED/GENERATED/PRIVATE OUTPUT POLICY
 - Do not add new generated-output roots if an existing output owner can be used. Output destinations must be resolved via LabExecutionContext / existing command paths; never write into inspected target or installed package by default.
 - Security scanners / Gradle / browser/network external operations must preserve each subsystem's opt-in and non-destructive behavior.
 
+FACTS03 STEP 5A-C4 NATIVE READINESS
+-----------------------------------
+- The scanner, process lifecycle and audit stream owners use the create-only canonical .my-dev-kit-workflow/tmp/f03/final-kit-pair-corrected/scratch/c4/ for isolated source and build output (build/), focused test/runtime temporary data (test-output/), and paired stream replay telemetry (replay/). Retain local-only C4 outputs outside Git and npm, alongside all predecessor evidence and installations.
+
 FACTS03 STEP 5A-F2 CORRECTED FINAL PAIR
 -------------------------------------
 - The Lab producer-admission and qualification owners use .my-dev-kit-workflow/tmp/f03/final-kit-pair-corrected/ under the canonical Lab root. archives/ owns the exact imported Kit tarball, consumer/ owns its independently installed runtime, evidence/ owns the installed qualification, catalog admission and Lab candidate seal. scratch/, npm-cache/ and test-output/ contain task-local verification resources.
 - This corrected final-pair root and its contents are create-only, local-only and protected. Retain all predecessor roots, installations and evidence. These outputs are excluded from Git and npm.
+
+FACTS03 STEP 5A-F3 C4 DISTRIBUTION ADMISSION
+-------------------------------------------
+- The existing Lab producer admission and qualification owners use the create-only canonical .my-dev-kit-workflow/tmp/f03/c4-pair/. build/ contains the exact Lab candidate source and build, archives/ owns the authenticated Kit tarball copy, and consumer/ owns its independent runtime installation.
+- evidence/ retains lab-source-ledger.json, installed-qualification.json, catalog-admission.json, final-pair.json, lab-candidate-seal.json and f3-validation.txt. scratch/, npm-cache/ and test-output/ contain bounded qualification tooling, cache and test resources. These resources are local-only, excluded from Git and npm, and protected along with their live verifier dependencies and all predecessor evidence.
+- src/audits/core/kitSourceProvider.ts owns the C4 distribution and runtime catalog bindings. tests/audits/kitSourceProvider.test.ts, tests/audits/auditRunnerKitBridge.test.ts and tests/audits/auditExecutionReceipt.test.ts exercise exact admission, audit execution and receipt attribution.
+
 MANDATORY FILE-PLACEMENT DECISION BEFORE EACH CHANGE
 ----------------------------------------------------
 A. Is this end-user capability logic? Place in existing src/<owner>/, not scripts/, docs/, tests/, benchmarks/.

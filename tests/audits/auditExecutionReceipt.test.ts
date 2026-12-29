@@ -5,7 +5,7 @@ import { syncBuiltinESMExports } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { collectKitSourceFacts, FACTS03_CORRECTED_FINAL_IMPLEMENTATION_KIT, FACTS03_LOCAL_CORRECTION_KIT,
+import { collectKitSourceFacts, FACTS03_C4_FINAL_IMPLEMENTATION_KIT, FACTS03_LOCAL_CORRECTION_KIT,
   FACTS03_PUBLISHED_KIT, QUALIFIED_B3_P1_KIT, QUALIFIED_B5_P1_R7A_KIT, QUALIFIED_PUBLISHED_KIT } from "../../src/audits/core/kitSourceProvider.js";
 import { reserveAuditExecution, verifyAuditExecutionReceipts } from "../../src/audits/core/auditExecutionReceipt.js";
 import { scanProjectInventory } from "../../src/audits/core/projectInventory.js";
@@ -431,7 +431,7 @@ it.skipIf(process.env.LAB_FACTS03_LOCAL_PAIR !== "1")("records observed local di
   const archive = process.env.LAB_FACTS03_LOCAL_ARCHIVE!;
   const installation = process.env.LAB_FACTS03_LOCAL_PACKAGE_ROOT!;
   const expectedLocalDistribution = process.env.LAB_FACTS03_FINAL_PAIR === "1"
-    ? FACTS03_CORRECTED_FINAL_IMPLEMENTATION_KIT : FACTS03_LOCAL_CORRECTION_KIT;
+    ? FACTS03_C4_FINAL_IMPLEMENTATION_KIT : FACTS03_LOCAL_CORRECTION_KIT;
   for (const local of [false, true]) {
     const { workspace, root, argv } = fixture();
     const pair = local ? ["--kit-archive", archive, "--kit-package-root", installation] : [];

@@ -216,15 +216,22 @@ export async function runMeasuredCommand(options: RunMeasuredCommandOptions): Pr
     // The process-termination step is shared by the timeout and the opt-in output limit. Bounded callers
     // get an awaited tree termination; everyone else keeps the legacy fire-and-forget single termination.
     const KILL_GRACE_MS = 3000;
-    const terminate = () => {
-      if (options.terminateProcessTree === true) {
-        terminationPromise ??= terminateProcessTree(child.pid);
-      } else {
-        forceTerminateProcess(child.pid);
-      }
+    const waitForClose = () => {
+      if (settled) return;
       killGraceTimeout ??= setTimeout(() => {
         void settle(null).catch(reject);
       }, KILL_GRACE_MS);
+    };
+    const terminate = () => {
+      if (options.terminateProcessTree === true) {
+        terminationPromise ??= terminateProcessTree(child.pid, {
+          rootExited: () => child.exitCode !== null || child.signalCode !== null,
+        });
+        void terminationPromise.then(waitForClose);
+      } else {
+        forceTerminateProcess(child.pid);
+        waitForClose();
+      }
     };
     const collect = (collector: OutputCollector, stream: "stdout" | "stderr", limit: number | undefined) => (chunk: Buffer | string) => {
       if (collector.push(chunk) && limit !== undefined && outputLimit === undefined) {
@@ -304,6 +311,10 @@ export async function runMeasuredCommand(options: RunMeasuredCommandOptions): Pr
     // Non-tree callers retain the legacy kill-grace fallback below.
     const settle = async (exitCode: number | null, signal: NodeJS.Signals | null = null) => {
       if (settled) return;
+      settled = true;
+      options.signal?.removeEventListener("abort", abort);
+      if (timeout) clearTimeout(timeout);
+      if (killGraceTimeout) clearTimeout(killGraceTimeout);
       if (terminationPromise) {
         const terminated = await terminationPromise;
         processTreeCleanup = terminated ? "confirmed" : "failed";
@@ -312,11 +323,6 @@ export async function runMeasuredCommand(options: RunMeasuredCommandOptions): Pr
           spawnError = spawnError ? `${spawnError} ${cleanupError}` : cleanupError;
         }
       }
-      if (settled) return;
-      settled = true;
-      options.signal?.removeEventListener("abort", abort);
-      if (timeout) clearTimeout(timeout);
-      if (killGraceTimeout) clearTimeout(killGraceTimeout);
       // The caller's `scripts/cli.ts` entry point sets `process.exitCode` rather than calling
       // `process.exit()`, so the process only exits once Node's event loop actually drains. A
       // still-open child stdio pipe -- the same situation the kill-grace fallback above exists for

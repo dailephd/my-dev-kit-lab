@@ -153,7 +153,9 @@ export async function runSecurityCommand(options: {
         timedOut = true;
         // Keep the parent alive until its entire owned tree is addressed.
         // Killing only npm's cmd parent can strand its children and their pipes.
-        termination = terminateProcessTree(child.pid, { waitTimeoutMs: 5000 }).then((terminated) => {
+        termination = terminateProcessTree(child.pid, {
+          rootExited: () => child.exitCode !== null || child.signalCode !== null,
+        }).then((terminated) => {
           treeTerminated = terminated;
           return terminated;
         });

@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { scanProjectInventory } from "../../src/audits/core/projectInventory.js";
 import { kitPredicateContent } from "../../src/audits/codeRot/utils/sourceFactsLookup.js";
 import {
-  FACTS03_CORRECTED_FINAL_IMPLEMENTATION_KIT,
+  FACTS03_C4_FINAL_IMPLEMENTATION_KIT,
   FACTS03_LOCAL_CORRECTION_KIT,
   FACTS03_PUBLISHED_KIT,
   QUALIFIED_KIT_CANDIDATE,
@@ -1957,7 +1957,7 @@ describe.skipIf(process.env.LAB_FACTS03_LOCAL_PAIR !== "1")("FACTS03 admitted ex
       if (validated.status !== "VALIDATED" || validated.value.member !== "destinationDomainProof")
         throw new Error(JSON.stringify(validated));
       const expected = process.env.LAB_FACTS03_FINAL_PAIR === "1"
-        ? FACTS03_CORRECTED_FINAL_IMPLEMENTATION_KIT : FACTS03_LOCAL_CORRECTION_KIT;
+        ? FACTS03_C4_FINAL_IMPLEMENTATION_KIT : FACTS03_LOCAL_CORRECTION_KIT;
       expect(validated.request.producer.distributionId).toBe(expected.distributionId);
       expect(validated.value.proof.selectedTargetUpperBound).toBeNull();
       expect(validated.value.proof.alternatives).toEqual(expect.arrayContaining([

@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import path from "node:path";
 
 export type ForceTerminateProcessOptions = {
@@ -38,8 +38,10 @@ export type TerminateProcessTreeOptions = {
   platform?: NodeJS.Platform;
   /** Signal for the non-Windows branch. Defaults to "SIGKILL". */
   posixSignal?: NodeJS.Signals;
-  /** Upper bound for awaiting the Windows `taskkill` helper. Defaults to 5000 ms. */
+  /** Upper bound for taskkill. Defaults to 5000 ms. Each inventory has its own 2000 ms bound. */
   waitTimeoutMs?: number;
+  /** Exit observation from the caller\x27s owned child handle. */
+  rootExited?: () => boolean;
 };
 
 /**
@@ -48,8 +50,8 @@ export type TerminateProcessTreeOptions = {
  * `forceTerminateProcess` above is intentionally unchanged: it stays
  * fire-and-forget and, off Windows, signals one pid only.
  *
- * Windows: `taskkill /pid <pid> /T /F` (shell:false) is awaited, bounded by
- * `waitTimeoutMs`. Returns false if the command fails or times out.
+ * Windows uses taskkill with the owned root still running. Independent process
+ * inventories verify the observed tree, including when taskkill reports partial failure.
  *
  * Other platforms: the child must have been spawned `detached` so it leads its
  * own process group; the whole group is signalled via the negative pid. If no
@@ -65,43 +67,7 @@ export async function terminateProcessTree(
     return true;
   }
   const platform = options.platform ?? process.platform;
-  if (platform === "win32") {
-    return await new Promise<boolean>((resolve) => {
-      let timer: NodeJS.Timeout | undefined;
-      let settled = false;
-      const finish = (terminated: boolean) => {
-        if (settled) return;
-        settled = true;
-        if (timer) clearTimeout(timer);
-        resolve(terminated);
-      };
-      let killer;
-      try {
-        const systemRoot = Object.entries(process.env).find(([name]) => name.toLowerCase() === "systemroot")?.[1];
-        const taskkill = systemRoot ? path.join(systemRoot, "System32", "taskkill.exe") : "taskkill";
-        killer = spawn(taskkill, ["/pid", String(pid), "/T", "/F"], {
-          shell: false,
-          stdio: "ignore",
-          windowsHide: true
-        });
-      } catch {
-        finish(false);
-        return;
-      }
-      timer = setTimeout(() => {
-        if (killer.pid) {
-          try {
-            killer.kill();
-          } catch {
-            // The bounded helper may already have exited.
-          }
-        }
-        finish(false);
-      }, options.waitTimeoutMs ?? 5000);
-      killer.on("error", () => finish(false));
-      killer.on("close", (code) => finish(code === 0));
-    });
-  }
+  if (platform === "win32") return terminateWindowsTree(pid, options);
   const signal = options.posixSignal ?? "SIGKILL";
   try {
     process.kill(-pid, signal);
@@ -116,6 +82,64 @@ export async function terminateProcessTree(
     // The process may have exited between the liveness check and this signal.
     return false;
   }
+}
+
+type WindowsProcess = { pid: number; parent: number; created: bigint };
+
+async function terminateWindowsTree(pid: number, options: TerminateProcessTreeOptions): Promise<boolean> {
+  const systemRoot = Object.entries(process.env).find(([name]) => name.toLowerCase() === "systemroot")?.[1];
+  if (!systemRoot || options.rootExited?.()) return false;
+  const system = path.join(systemRoot, "System32");
+  const invoke = (file: string, args: string[], timeout: number) => new Promise<string | undefined>(resolve => {
+    if (timeout <= 0) { resolve(undefined); return; }
+    try {
+      execFile(file, args, { windowsHide: true, timeout: Math.ceil(timeout), maxBuffer: 1024 * 1024 },
+        (error, stdout) => resolve(error ? undefined : stdout));
+    } catch {
+      resolve(undefined);
+    }
+  });
+  const snapshot = async (): Promise<WindowsProcess[] | undefined> => {
+    const script = "$ErrorActionPreference='Stop'; Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,CreationDate | ForEach-Object { '{0} {1} {2}' -f $_.ProcessId,$_.ParentProcessId,$_.CreationDate.ToUniversalTime().Ticks }";
+    const stdout = await invoke(path.join(system, "WindowsPowerShell", "v1.0", "powershell.exe"),
+      ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script], 2000);
+    if (!stdout?.trim()) return undefined;
+    const rows: WindowsProcess[] = [];
+    for (const line of stdout.trim().split(/\r?\n/)) {
+      if (!/^\d+ \d+ \d+$/.test(line)) return undefined;
+      const [processId, parent, created] = line.split(" ");
+      rows.push({ pid: Number(processId), parent: Number(parent), created: BigInt(created!) });
+    }
+    return rows;
+  };
+
+  const before = await snapshot();
+  const root = before?.find(row => row.pid === pid);
+  if (options.rootExited?.() || (before && !root)) return false;
+  const owned = new Map<number, WindowsProcess>();
+  if (root && before) {
+    owned.set(pid, root);
+    const remaining = new Set(before);
+    for (let size = 0; size !== owned.size;) {
+      size = owned.size;
+      for (const row of remaining) {
+        const parent = owned.get(row.parent);
+        if (parent && row.created >= parent.created) {
+          owned.set(row.pid, row);
+          remaining.delete(row);
+        }
+      }
+    }
+  }
+
+  const cleaned = await invoke(path.join(system, "taskkill.exe"), ["/pid", String(pid), "/T", "/F"],
+    options.waitTimeoutMs ?? 5000);
+  if (!root) return cleaned !== undefined;
+  const after = await snapshot();
+  if (!after) return cleaned !== undefined;
+  // An extant PID or child of any observed member leaves cleanup unconfirmed.
+  return !after.some(row => owned.has(row.pid) ||
+    (owned.has(row.parent) && row.created >= owned.get(row.parent)!.created));
 }
 
 /**
