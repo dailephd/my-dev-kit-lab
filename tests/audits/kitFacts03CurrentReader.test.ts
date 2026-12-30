@@ -64,7 +64,7 @@ it.each(controls)("qualifies the default FACTS03 reader for $name", async ({ nam
     expect(audit.detectorErrors).toEqual([]);
     expect(audit.skippedDetectors).toEqual([]);
     expect(audit.sourceFacts.provider).toBe("kit");
-    expect(audit.sourceFacts.kitEvidence).toMatchObject({ packageName: "@dailephd/my-dev-kit", packageVersion: "1.16.4",
+    expect(audit.sourceFacts.kitEvidence).toMatchObject({ packageName: "@dailephd/my-dev-kit", packageVersion: "1.16.5",
       artifactSchemaVersion: "1.2.0", extractorRevision: "source-audit-v1.9.0", traversalComplete: true });
     expect(audit.coverage?.filter(record => record.mandatory && ["UNAVAILABLE", "UNDETERMINED"].includes(record.status))).toEqual([]);
     expect(vi.mocked(readBoundedFileText).mock.calls.filter(([directory, file]) =>

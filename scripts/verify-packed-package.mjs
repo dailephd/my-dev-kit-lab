@@ -972,7 +972,7 @@ async function main() {
       const report = JSON.parse(readFileSync(path.join(out, "code-rot-audit.json"), "utf8"));
       const coverage = report.summary?.predicateCoverage;
       if (report.exit?.code !== expectedExit || coverage?.schemaVersion !== "1.0.0" ||
-          coverage.context?.packageVersion !== "1.16.4" || coverage.context?.extractorRevision !== "source-audit-v1.9.0" ||
+          coverage.context?.packageVersion !== "1.16.5" || coverage.context?.extractorRevision !== "source-audit-v1.9.0" ||
           coverage.coverageCompletenessStatus !== (expectedExit === 0 ? "COMPLETE" : "INCOMPLETE") ||
           !report.issues.some(issue => issue.detectorId === "test-rot" && issue.title.includes(".only"))) {
         fail(factsGate, label + " control did not retain the expected finding and structured coverage.");
@@ -983,7 +983,7 @@ async function main() {
       const receipt = path.join(receiptRoot, executions[0]);
       const admitted = JSON.parse(readFileSync(path.join(receipt, "kit-package.json"), "utf8")).evidence;
       if (verifyAuditExecutionReceipts(receipt).terminal !== "outcome" ||
-          admitted.cliSha256 !== "d06601d08d729d86d01ba108dc2ddfb50002f722bd25092729cc6853633ec880" ||
+          admitted.cliSha256 !== "65998d03b89cb8c9d967950bfa4d9b4edd086180a1c848a194a216f06290d767" ||
           admitted.cliSha256 !== coverage.context.cliSha256 || !admitted.facts03 ||
           !isDeepStrictEqual(await snapshotDirectory(target), before)) {
         fail(factsGate, label + " control has an incorrect producer, receipt or target identity.");

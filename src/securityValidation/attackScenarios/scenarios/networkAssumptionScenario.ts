@@ -61,8 +61,8 @@ const sourceDigest = (content: string): string => createHash("sha256").update(co
 // cannot prove either the binding or its origin and falls back to the scan.
 const KIT_QUERY_CALLBACK = {
   path: "src/audits/core/kitSourceProvider.ts",
-  sha256: "13306cf6af604aa31b5b760fe3d4ffadb01f3cfb97a713cb8d2078d9f19d8bbb",
-  callOffsets: new Set([96146, 96195]),
+  sha256: "244f2770e04e10e02c46d2ea6612266aac3d7dcbb7c449f2a09dc07b719c86c3",
+  callOffsets: new Set([97754, 97803]),
 };
 
 type NetworkMatch = {

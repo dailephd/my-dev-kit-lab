@@ -31,7 +31,8 @@ const ORACLE_SHA = 'a30cad80f5de3975cc17d6b804d7aeedccdb3a3d7f412b5950c098a3176f
 // Exact prospective scope from the qualified reference-closure dispositions.
 const HISTORICAL_PUBLISHED_SCOPE_SHA = 'adc278ddc90b672293fb9b068259de1b7560b98a5951397b23271ec676008992';
 const PUBLISHED_SCOPE_SHA = '3c814531ab533753ad1d6afd4bbad236a7406568f06fac588763951cc8b599e5';
-const FACTS03_SCOPE_SHA = '9227bc8d3e0e38f664ce66b49b59d74dad237f8acac00878e184d0af74d47433';
+const HISTORICAL_FACTS03_SCOPE_SHA = '9227bc8d3e0e38f664ce66b49b59d74dad237f8acac00878e184d0af74d47433';
+const FACTS03_SCOPE_SHA = '881cabf7915775656bb40499032683684284ca4f36641e7e70ad46c39374b76c';
 const FACTS02_TEST = 'tests/audits/kitFacts02Managed.integration.test.ts';
 const FACTS02_RESPONSIBILITIES = 'f5cb90a88c992bc1028fac66b71715e37342061f2d4d701cc756c78a9c8002a2';
 const SOURCE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -82,7 +83,7 @@ export async function currentIdentity(root) {
   assert(stable(policy.historical) === stable(HISTORICAL_STATE), 'Historical PASS substitution');
 
   const providerModule = await import(pathToFileURL(path.join(SOURCE_ROOT, 'dist/src/audits/core/kitSourceProvider.js')).href);
-  const profile = providerModule.FACTS03_PUBLISHED_KIT;
+  const profile = providerModule.QUALIFIED_CURRENT_PUBLISHED_KIT;
   const provider = publishedScope(policy).provider;
   assert(provider === 'published-' + profile.packageVersion, 'Wrong prospective provider');
   const kitRoot = path.join(root, 'node_modules', profile.packageName);
@@ -156,6 +157,7 @@ export function verifyNativeTests(native, listing, root, platform, lane) {
 function publishedScope(policy) {
   assert(hash(stable(policy.historicalPublishedProviderV1160)) === HISTORICAL_PUBLISHED_SCOPE_SHA, 'Changed historical published-provider scope');
   assert(hash(stable(policy.prospectivePublishedProvider ?? null)) === PUBLISHED_SCOPE_SHA, 'Unauthorized prospective published-provider scope');
+  assert(hash(stable(policy.historicalProspectiveFacts03V1164)) === HISTORICAL_FACTS03_SCOPE_SHA, 'Changed historical FACTS03 scope');
   const scope = policy.prospectiveFacts03;
   assert(scope && hash(stable(scope)) === FACTS03_SCOPE_SHA, 'Unauthorized prospective FACTS03 scope');
   return scope;

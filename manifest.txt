@@ -329,6 +329,11 @@ FACTS03 STEP 5A-F3 C4 DISTRIBUTION ADMISSION
 - evidence/ retains lab-source-ledger.json, installed-qualification.json, catalog-admission.json, final-pair.json, lab-candidate-seal.json and f3-validation.txt. scratch/, npm-cache/ and test-output/ contain bounded qualification tooling, cache and test resources. These resources are local-only, excluded from Git and npm, and protected along with their live verifier dependencies and all predecessor evidence.
 - src/audits/core/kitSourceProvider.ts owns the C4 distribution and runtime catalog bindings. tests/audits/kitSourceProvider.test.ts, tests/audits/auditRunnerKitBridge.test.ts and tests/audits/auditExecutionReceipt.test.ts exercise exact admission, audit execution and receipt attribution.
 
+FACTS03 PUBLISHED KIT 1.16.5 MIGRATION
+------------------------------------
+- The existing Lab producer admission and qualification owners use the create-only canonical .my-dev-kit-workflow/tmp/f03/registry-1165/. archives/ retains the registry tarball and consumer/ owns the independent installation.
+- evidence/ retains registry-admission.json, runtime-qualification.json, migration-report.txt and readiness-report.txt. scratch/, npm-cache/ and test-output/ hold bounded verification resources. Keep all outputs local, outside Git and npm, and preserve predecessor evidence and installations.
+
 MANDATORY FILE-PLACEMENT DECISION BEFORE EACH CHANGE
 ----------------------------------------------------
 A. Is this end-user capability logic? Place in existing src/<owner>/, not scripts/, docs/, tests/, benchmarks/.

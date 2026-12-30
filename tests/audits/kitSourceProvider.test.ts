@@ -886,7 +886,7 @@ describe("exact installed Kit candidate", () => {
   }, 120000);
 });
 
-it("accepts the exact managed published 1.16.4 provider and authenticates its selected source", async () => {
+it("accepts the exact managed current published provider and authenticates its selected source", async () => {
   const published = path.join(process.cwd(), "node_modules/@dailephd/my-dev-kit");
   const pkg = resolveInstalledKitPackage();
   expect(pkg.packageVersion).toBe(QUALIFIED_CURRENT_PUBLISHED_KIT.packageVersion);
@@ -903,7 +903,7 @@ it("accepts the exact managed published 1.16.4 provider and authenticates its se
   expect(snapshot.kitEvidence?.inventoryPages).toBe(2);
   expect(snapshot.files.find(f => f.relativePath === "src/big.ts")!.declarations).toHaveLength(130);
   expect(snapshot.kitEvidence!.factPages).toBeGreaterThan(snapshot.files.length);
-  expect(snapshot.kitEvidence).toMatchObject({ packageVersion: "1.16.4", artifactSchemaVersion: "1.2.0" });
+  expect(snapshot.kitEvidence).toMatchObject({ packageVersion: QUALIFIED_CURRENT_PUBLISHED_KIT.packageVersion, artifactSchemaVersion: "1.2.0" });
 }, 120000);
 describe("partial-import deferral never relaxes evidence integrity", () => {
   it.each<[string, Mutators, string]>([
@@ -1889,7 +1889,7 @@ it("consumes FACTS03 through the managed reader without inheriting legacy extern
     expect(await reader!.readFacts03Evidence!([selection])).toEqual([
       expect.objectContaining({ status: "AVAILABLE", value: expect.objectContaining({ member: selection.member }) }),
     ]);
-    expect(reader!.producer.packageVersion).toBe("1.16.4");
+    expect(reader!.producer.packageVersion).toBe(QUALIFIED_CURRENT_PUBLISHED_KIT.packageVersion);
     expect(reader).toMatchObject({ ordinarySourceReference: true, expressionReference: true });
     const importId = snapshot.files.flatMap(file => file.imports).find(imp => imp.source === "./a")!.provenance!.factId!;
     await reader!.importTarget(importId);

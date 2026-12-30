@@ -224,7 +224,27 @@ export const FACTS03_PUBLISHED_KIT = Object.freeze({
   pathIdentityProfile: "selected-source-path-v1",
 } satisfies KitCandidateExpectation & Record<string, unknown>);
 
-export const QUALIFIED_CURRENT_PUBLISHED_KIT = FACTS03_PUBLISHED_KIT;
+export const FACTS03_PUBLISHED_KIT_1_16_5 = Object.freeze({
+  distributionId: "kit-1.16.5-published",
+  runtimeProfileId: "kit-facts03-configured-candidates-1.16.5",
+  packageName: KIT_PACKAGE_NAME,
+  packageVersion: "1.16.5",
+  artifactSchemaVersion: "1.2.0",
+  extractorRevision: "source-audit-v1.9.0",
+  releaseTag: "v1.16.5",
+  sourceSha: "1521d7ea3d76b33f0a8c4a5e0171e0bb1b22171a",
+  sourceTree: "286871c954bec2ce0a83d1bd5f671fbad2ef1c1c",
+  archiveUrl: "https://registry.npmjs.org/@dailephd/my-dev-kit/-/my-dev-kit-1.16.5.tgz",
+  archiveIntegrity: "sha512-II8pl8uUdS9wqhT6xgYk0nUziij/sVJB/heBmH+6HmSny0fzMPxhG9ozgzc/HTozNUzGRmzFGT2WuJv1phCJUA==",
+  archiveSha256: "e69f410db5f275ecaaa887e63a1ec533aaae48288acd856233b0d6c6cbab12ae",
+  archiveMemberCount: 60,
+  archiveMemberLedgerSha256: "8a487e9c62afe94f90e0648b65808552474a6816e8a0d76bb060438e2b7eaa65",
+  cliSha256: "65998d03b89cb8c9d967950bfa4d9b4edd086180a1c848a194a216f06290d767",
+  supplementSchemaVersion: "1.0.0",
+  pathIdentityProfile: "selected-source-path-v1",
+} satisfies KitCandidateExpectation & Record<string, unknown>);
+
+export const QUALIFIED_CURRENT_PUBLISHED_KIT = FACTS03_PUBLISHED_KIT_1_16_5;
 
 export const FACTS03_LOCAL_CORRECTION_KIT = Object.freeze({
   distributionId: "kit-1.16.4-original-correction",
@@ -278,7 +298,8 @@ export const FACTS03_C4_FINAL_IMPLEMENTATION_KIT = Object.freeze({
 } satisfies KitCandidateExpectation & Record<string, unknown>);
 
 const FACTS03_PROFILES = [
-  FACTS03_PUBLISHED_KIT, FACTS03_LOCAL_CORRECTION_KIT, FACTS03_FINAL_IMPLEMENTATION_KIT,
+  FACTS03_PUBLISHED_KIT, FACTS03_PUBLISHED_KIT_1_16_5,
+  FACTS03_LOCAL_CORRECTION_KIT, FACTS03_FINAL_IMPLEMENTATION_KIT,
   FACTS03_CORRECTED_FINAL_IMPLEMENTATION_KIT, FACTS03_C4_FINAL_IMPLEMENTATION_KIT,
 ] as const;
 type Facts03Producer = (typeof FACTS03_PROFILES)[number];
@@ -337,6 +358,16 @@ const C4_RUNTIME: QualifiedKitRuntime = {
   executable: { path: "dist/cli.js", size: 2161199, digest: FACTS03_C4_FINAL_IMPLEMENTATION_KIT.cliSha256 },
 };
 
+const PUBLISHED_RUNTIME_1_16_5: QualifiedKitRuntime = {
+  ...CORRECTED_RUNTIME,
+  runtimeProfileId: FACTS03_PUBLISHED_KIT_1_16_5.runtimeProfileId,
+  executable: { path: "dist/cli.js", size: 2161199, digest: FACTS03_PUBLISHED_KIT_1_16_5.cliSha256 },
+  runtimeMembers: [
+    { path: "package.json", size: 3215, digest: "3b77a56acbc712a3abb16b0321cd55e260d8945628ac33ba0560a5b2fa0b8735" },
+    FACTS03_RUNTIME_MEMBERS[1],
+  ],
+};
+
 const FACTS03_CATALOG = createKitProducerCatalog(FACTS03_PROFILES.map(profile => ({
   distributionId: profile.distributionId,
   distributionKind: "releaseTag" in profile ? "PUBLISHED" : "QUALIFIED_LOCAL",
@@ -348,7 +379,7 @@ const FACTS03_CATALOG = createKitProducerCatalog(FACTS03_PROFILES.map(profile =>
       ...("sourceTree" in profile ? { sourceTree: profile.sourceTree } : {}) },
   packageMemberManifest: { archiveMemberCount: "archiveMemberCount" in profile ? profile.archiveMemberCount : 60 },
   runtimeProfileId: profile.runtimeProfileId,
-})), [PUBLISHED_RUNTIME, CORRECTED_RUNTIME, C4_RUNTIME]);
+})), [PUBLISHED_RUNTIME, PUBLISHED_RUNTIME_1_16_5, CORRECTED_RUNTIME, C4_RUNTIME]);
 
 const facts03Admissions = new WeakMap<InstalledKitPackage, AdmittedKitProducer>();
 const facts03EvidenceAdmissions = new WeakMap<KitSourceEvidence, AdmittedKitProducer>();
@@ -854,7 +885,7 @@ export function resolveInstalledKitPackage(options: {
   const distribution = archive && FACTS03_CATALOG.byArchive(sha256Hex(archive));
   const facts03 = distribution
     ? FACTS03_PROFILES.find(profile => profile.distributionId === distribution.distributionId)
-    : expectation === FACTS03_PUBLISHED_KIT ? FACTS03_PUBLISHED_KIT : undefined;
+    : FACTS03_PROFILES.find(profile => "releaseTag" in profile && expectation === profile);
   if (!facts03) return resolveKitInstallation(options.installedPackageRoot, expectation);
   if (archive && (!distribution || !options.installedPackageRoot))
     fail("package-identity", "FACTS03 requires its exact approved archive and paired package root.");
@@ -868,7 +899,7 @@ export function resolveInstalledKitPackage(options: {
   try {
     admission = FACTS03_CATALOG.admit(facts03.distributionId,
       () => resolveKitInstallation(options.installedPackageRoot, facts03, true), archive || undefined);
-    if ("archiveMemberLedgerSha256" in facts03) {
+    if (archive && "archiveMemberLedgerSha256" in facts03) {
       const rows = admission.installedMembers.map(member => [member.path, member.size, member.digest] as const)
         .sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
       if (sha256Hex(Buffer.from(JSON.stringify(rows))) !== facts03.archiveMemberLedgerSha256) {

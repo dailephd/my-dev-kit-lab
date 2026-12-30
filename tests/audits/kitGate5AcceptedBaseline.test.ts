@@ -6,7 +6,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { runAudit } from "../../src/audits/core/auditRunner.js";
 import { normalizeAuditConfig } from "../../src/audits/core/auditConfig.js";
 import { DEFAULT_AUDIT_REGISTRY } from "../../src/audits/core/auditRegistry.js";
-import { resolveInstalledKitPackage, resolveQualifiedKitArchive, FACTS03_PUBLISHED_KIT, QUALIFIED_SW123_P6_R2_KIT, type KitCandidateExpectation } from "../../src/audits/core/kitSourceProvider.js";
+import { resolveInstalledKitPackage, resolveQualifiedKitArchive, QUALIFIED_CURRENT_PUBLISHED_KIT, QUALIFIED_SW123_P6_R2_KIT, type KitCandidateExpectation } from "../../src/audits/core/kitSourceProvider.js";
 import { execFileSync } from "node:child_process";
 // @ts-expect-error Source-checkout verification is an existing plain ESM owner.
 import { verificationOutputDirectory } from "../../scripts/run-verification-lane.mjs";
@@ -142,7 +142,7 @@ describe("Gate5 committed accepted oracle", () => {
     validateOracle(oracle);
     for (const [relative, hash] of Object.entries(oracle.fixtureFileHashes)) expect(sha(fs.readFileSync(path.join(root, relative)))).toBe(hash);
     if (privateLane) expect(sha(fs.readFileSync(path.join(candidate, "dist/cli.js")))).toBe(expectation.cliSha256);
-    else expect(resolveInstalledKitPackage()).toMatchObject({ cliSha256: FACTS03_PUBLISHED_KIT.cliSha256 });
+    else expect(resolveInstalledKitPackage()).toMatchObject({ cliSha256: QUALIFIED_CURRENT_PUBLISHED_KIT.cliSha256 });
   });
 
   if (privateLane) it("reproduces the accepted Kit findings and exact ledger domain from original evidence", () => {
@@ -175,8 +175,10 @@ describe("Gate5 committed accepted oracle", () => {
 
   it.each(selectedFixtureRoots.flatMap(fixtureRoot => (privateLane ? ["historical"] : p5Root ? ["published", "p5-candidate"] : matrix ? ["qualified-local-matrix"] : ["published"]).map(provider => ({ fixtureRoot, provider }))))("executes ten canonical $provider Kit decisions for $fixtureRoot", async ({ fixtureRoot, provider }) => {
     const base = provider === "p5-candidate" ? path.join(p5Root!, p6Root ? "raw-reader" : "integration-target") : os.tmpdir();
-    const relativeToOwnedTemp = path.relative(path.join(checkoutAuthority, ".my-dev-kit-workflow/tmp/f03/b6-r1"), base);
-    const correctionTemp = relativeToOwnedTemp === "" || (!relativeToOwnedTemp.startsWith("..") && !path.isAbsolute(relativeToOwnedTemp));
+    const correctionTemp = ["b6-r1", "registry-1165/test-output"].some(directory => {
+      const relative = path.relative(path.join(checkoutAuthority, ".my-dev-kit-workflow/tmp/f03", directory), base);
+      return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
+    });
     assertContainedDirectory(base, p5Root ? p5Authority : correctionTemp ? checkoutAuthority : root);
     const workspace = fs.mkdtempSync(path.join(base, "gate5-oracle-"));
     const target = path.join(workspace, "target");
@@ -246,8 +248,8 @@ describe("Gate5 committed accepted oracle", () => {
     }
     if (provider === "published") {
       expect(result.sourceFacts.kitEvidence).toMatchObject({
-        packageVersion: FACTS03_PUBLISHED_KIT.packageVersion, artifactSchemaVersion: FACTS03_PUBLISHED_KIT.artifactSchemaVersion,
-        extractorRevision: FACTS03_PUBLISHED_KIT.extractorRevision, traversalComplete: true,
+        packageVersion: QUALIFIED_CURRENT_PUBLISHED_KIT.packageVersion, artifactSchemaVersion: QUALIFIED_CURRENT_PUBLISHED_KIT.artifactSchemaVersion,
+        extractorRevision: QUALIFIED_CURRENT_PUBLISHED_KIT.extractorRevision, traversalComplete: true,
       });
       const snapshotId = result.sourceFacts.kitEvidence!.snapshotId;
       for (const row of currentPolicy.prospectiveFacts03.ordinaryAbsence.filter((item: { decisionId: string }) => item.decisionId === fixtureRoot + "::test-rot")) {
@@ -323,7 +325,7 @@ afterAll(() => {
   const common = path.resolve(root, execFileSync("git", ["rev-parse", "--git-common-dir"], { encoding: "utf8", windowsHide: true }).trim());
   if (path.basename(common) !== ".git") throw new Error("Unknown current evidence authority");
   verificationOutputDirectory(path.dirname(common), output);
-  fs.writeFileSync(output, JSON.stringify({ contractId: CURRENT_CONTRACT, provider: "published-" + FACTS03_PUBLISHED_KIT.packageVersion,
+  fs.writeFileSync(output, JSON.stringify({ contractId: CURRENT_CONTRACT, provider: "published-" + QUALIFIED_CURRENT_PUBLISHED_KIT.packageVersion,
     decisions: currentCompleted.sort((a, b) => a.decisionId.localeCompare(b.decisionId)), coverage: currentCoverage, jvmProofs: currentJvmProofs }, null, 2) + "\n", { flag: "wx" });
 });
 

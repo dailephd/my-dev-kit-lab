@@ -32,7 +32,7 @@ import {
 } from "../../src/audits/core/auditRegistry.js";
 import { runAudit } from "../../src/audits/core/auditRunner.js";
 import { KitSourceEvidenceAcquisitionError } from "../../src/audits/core/kitSourceEvidence.js";
-import { FACTS03_C4_FINAL_IMPLEMENTATION_KIT, FACTS03_CORRECTED_FINAL_IMPLEMENTATION_KIT, FACTS03_FINAL_IMPLEMENTATION_KIT, FACTS03_LOCAL_CORRECTION_KIT, FACTS03_PUBLISHED_KIT, QUALIFIED_CURRENT_PUBLISHED_KIT, QUALIFIED_PUBLISHED_KIT,
+import { FACTS03_C4_FINAL_IMPLEMENTATION_KIT, FACTS03_CORRECTED_FINAL_IMPLEMENTATION_KIT, FACTS03_FINAL_IMPLEMENTATION_KIT, FACTS03_LOCAL_CORRECTION_KIT, QUALIFIED_CURRENT_PUBLISHED_KIT, QUALIFIED_PUBLISHED_KIT,
   resolveInstalledKitPackage, resolveQualifiedKitArchive, type KitCommandRunner } from "../../src/audits/core/kitSourceProvider.js";
 import { runAuditCommandFromArgs } from "../../src/commands/runAuditCommand.js";
 import { runMeasuredCommand } from "../../src/core/runMeasuredCommand.js";
@@ -114,8 +114,8 @@ describe.skipIf(process.env.LAB_FACTS03_LOCAL_PAIR !== "1")("FACTS03 exact local
   it("authenticates the local archive and canonical members without changing the default", () => {
     const { archive, installed, deps } = bindings();
     expect(deps.expectation).toBe(expected);
-    expect(resolveInstalledKitPackage().cliSha256).toBe(FACTS03_PUBLISHED_KIT.cliSha256);
-    expect(() => resolveQualifiedKitArchive(archive, CANDIDATE_ROOT)).toThrow(/CLI SHA-256/);
+    expect(resolveInstalledKitPackage().cliSha256).toBe(QUALIFIED_CURRENT_PUBLISHED_KIT.cliSha256);
+    expect(() => resolveQualifiedKitArchive(archive, CANDIDATE_ROOT)).toThrow(/version "1\.16\.5" is not 1\.16\.4/);
     const root = tempDir("wrong-local");
     const impostor = path.join(root, "archive.tgz");
     fs.writeFileSync(impostor, "not the qualified archive");
@@ -303,8 +303,8 @@ describe("FACTS03 managed published runner", () => {
 
   function observeB5Fixture(label: string, result: Awaited<ReturnType<typeof runAudit>>) {
     const coverage = result.predicateCoverage!;
-    expect(coverage.context).toMatchObject({ packageVersion: "1.16.4", archiveSha256: "30054db7f3b09c04e7aa94c1c2589e59a42d838dc66dc5ef7051a3d98a1e7cc9",
-      cliSha256: FACTS03_PUBLISHED_KIT.cliSha256 });
+    expect(coverage.context).toMatchObject({ packageVersion: QUALIFIED_CURRENT_PUBLISHED_KIT.packageVersion, archiveSha256: QUALIFIED_CURRENT_PUBLISHED_KIT.archiveSha256,
+      cliSha256: QUALIFIED_CURRENT_PUBLISHED_KIT.cliSha256 });
     expect(coverage.metrics.nativeCoverageRecordCount.count).toBe(result.coverage!.length);
     expect(coverage.coverageCompletenessStatus).toBe("INCOMPLETE");
     expect(coverage.metrics.actualFindingCount.count).toBe(result.issues.length);
@@ -1106,7 +1106,7 @@ it.each([
     const observations = loadReceipt("detector-observations");
     const final = loadReceipt("audit-result");
     const coverage = report.summary.predicateCoverage;
-    expect(coverage.context.packageVersion).toBe("1.16.4");
+    expect(coverage.context.packageVersion).toBe(QUALIFIED_CURRENT_PUBLISHED_KIT.packageVersion);
     expect(final.coverage).toEqual(expect.arrayContaining(observations.coverage));
     expect(final.coverage.length).toBeGreaterThan(observations.coverage.length);
     expect(coverage.records).toEqual(expect.arrayContaining([expect.objectContaining({

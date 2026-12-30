@@ -30,6 +30,11 @@ function repository() {
   for (const file of ['package.json', 'dist/cli.js', 'dist/assets/tree-sitter-rust-orchard.wasm']) {
     put('node_modules/@dailephd/my-dev-kit/' + file, fs.readFileSync(path.join("node_modules/@dailephd/my-dev-kit", file)));
   }
+  const kit = JSON.parse(fs.readFileSync('node_modules/@dailephd/my-dev-kit/package.json', 'utf8'));
+  for (const dependency of Object.keys(kit.dependencies)) {
+    const installed = path.join('node_modules', dependency);
+    fs.cpSync(installed, path.join(root, installed), { recursive: true, errorOnExist: true, force: false });
+  }
   for (const file of ['scripts/verifyCurrentKitAcceptance.mjs', 'scripts/verify-private-provenance.mjs',
     'tests/fixtures/audits/currentKitAcceptance.v010.json', 'tests/fixtures/audits/kitGate4AcceptedBaseline.v010.json',
     'node_modules/vitest/dist/cli.js', ...Object.keys(oracle.fixtureFileHashes)]) put(file, fs.readFileSync(file));

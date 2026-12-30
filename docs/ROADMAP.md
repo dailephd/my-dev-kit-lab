@@ -1876,7 +1876,7 @@ Dependencies and exclusions:
 
 Status: **implemented and locally qualified in development**.
 
-* Admit exact Kit v1.16.4 (KIT-FACTS-03), migrate the managed dependency, and qualify the installed package and historical producer compatibility.
+* Admit exact published Kit v1.16.5 with configured-candidate destination validation, and qualify the installed package and historical producer compatibility.
 * Acquire supplemental proofs with bounded recovery, independent validation and current-premise revalidation. Normalize predicate-specific evidence and honor consumer applicability and independent ordinary evidence.
 * Qualify dead-code candidate exclusions, test-rot observations and scoped declarations. Preserve independent findings and unresolved mandatory domains.
 * Attribute and reconcile obligations in the native result, then project coverage metrics through the existing JSON and text reports.

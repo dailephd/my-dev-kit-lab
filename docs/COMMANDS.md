@@ -891,7 +891,7 @@ Current options:
 | `--retry-of <execution-id>` | Link the new run to an earlier receipt in the same workspace |
 | `--android` | Optional; requires `--types` to include `security` |
 
-Source-dependent selections in published Lab 0.11.1 resolve exact Kit 1.16.1. In the v0.11.2 development checkout, the same command resolves exact Kit 1.16.4 from Lab's dependencies.
+Source-dependent selections in published Lab 0.11.1 resolve exact Kit 1.16.1. In the v0.11.2 development checkout, the same command resolves exact Kit 1.16.5 from Lab's dependencies.
 
 The existing `--kit-archive <file>` and `--kit-package-root <directory>` options are required together. Lab admits the authorized archive and its physical installation, checks the qualified runtime and binds the resulting identity to managed evidence. Matching executable bytes alone do not authorize a different archive. The C4 Kit package reports 1.16.4 and has its own distribution and stream runtime identities. Normal published Kit installation needs no retained tarball. The checkout and installed CLI share the audit command owner, with supplementary proof requests internal to the provider.
 
@@ -981,7 +981,7 @@ Exit 0 means the selected collection/verification completed, or every required b
 Run `my-dev-kit-lab --workspace <workspace> audit --target <project>
 --types code-rot --include tests --format json,text --fail-on none
 --kit-archive <qualified-tarball> --kit-package-root <isolated-package-root>`.
-Supply both Kit options together. The managed provider authenticates the selected archive and physical installation and requests Kit artifact schema 1.2.0. The development checkout defaults to exact Kit 1.16.4 from its dependencies. Published Lab 0.11.1 defaults to exact Kit 1.16.1. Historical qualification using the published Kit 1.16.0 pin retains its original producer identity and qualified selectors.
+Supply both Kit options together. The managed provider authenticates the selected archive and physical installation and requests Kit artifact schema 1.2.0. The development checkout defaults to exact Kit 1.16.5 from its dependencies. Published Lab 0.11.1 defaults to exact Kit 1.16.1. Historical qualification using the published Kit 1.16.0 pin retains its original producer identity and qualified selectors.
 
 The paired override also admits specifically qualified historical producers, including R3 and the FACTS02 implementation producer. The latter carries 1.16.0 package metadata and has its own archive and runtime identities. Lab negotiates supplemental Playwright proof internally with producers qualified for that request.
 
