@@ -77,15 +77,15 @@ describe('qualified partial import coverage',()=>{
         source: { kind: 'file', identity: 'tests/load.test.ts' },
         capability: 'imports',
         status: 'UNAVAILABLE',
-        reason: expect.stringContaining('finite selected-target bound'),
+        reason: expect.stringContaining('has a finite selected-target bound without a qualified source reference'),
         mandatory: true,
       }),
       expect.objectContaining({
         detectorId: 'dead-code-candidate',
-        predicate: 'unreferenced-source-file',
+        predicate: 'selected file reference domain',
         capability: 'imports',
-        status: 'UNAVAILABLE',
-        mandatory: true,
+        status: 'QUALIFIED',
+        attribution: expect.objectContaining({ evidenceProfiles: ['P03'], boundState: 'FINITE' }),
       }),
     ]));
     expect(result.issues.some(i=>i.detectorId==='test-rot' && i.title.includes('.skip'))).toBe(true);
@@ -102,15 +102,20 @@ describe('qualified partial import coverage',()=>{
     expect(result.coverage!.some(c=>c.status==='UNAVAILABLE' && c.mandatory && c.capability==='imports')).toBe(true);
     const incomplete = result.coverage!.filter(c => c.mandatory &&
       (c.status === 'UNAVAILABLE' || c.status === 'UNDETERMINED'));
-    expect(incomplete.filter(c => c.status === 'UNDETERMINED')).toEqual([
+    expect(incomplete).toEqual(expect.arrayContaining([
       expect.objectContaining({
         detectorId: 'test-rot',
         predicate: 'missing-source-import',
         source: { kind: 'file', identity: 'tests/load.test.ts' },
         capability: 'imports',
-        diagnostic: 'INCOMPLETE_REFERENCE_PROFILE',
+        status: 'UNAVAILABLE',
+        attribution: expect.objectContaining({
+          regionId: 'operand-inventory', boundState: 'OPEN',
+          reasonClass: 'INCOMPLETE_OBSERVATION_INVENTORY',
+          evidenceProfiles: expect.arrayContaining(['P03']),
+        }),
       }),
-    ]);
+    ]));
     const projectedErrors = incomplete.map(c => ({
       id: c.detectorId,
       message: `PARTIAL_COVERAGE UNAVAILABLE: ${c.predicate}; ${c.source.kind}=${c.source.identity}; ` +
@@ -139,7 +144,13 @@ describe('qualified partial import coverage',()=>{
     expect(result.issues.some(i=>i.detectorId==='test-rot' && i.title.includes('.skip'))).toBe(true);
     expect(result.issues.some(i=>i.title.includes('old/deprecated'))).toBe(true);
     expect(result.issues.some(i=>i.detectorId==='test-rot' && i.title.includes('.only'))).toBe(true);
-    expect(result.issues.filter(i=>i.title.includes('missing source') || i.title.includes('no in-repo') || i.title.includes('no importer'))).toEqual([]);
+    expect(result.issues.filter(i=>i.title.includes('missing source')).map(i=>i.id))
+      .toEqual(['test-rot:tests/load.test.ts:missing-source-import:./unknown.js']);
+    expect(result.coverage).toContainEqual(expect.objectContaining({
+      predicate: 'missing-source-import', status: 'FINDING_SUPPORTED',
+      attribution: expect.objectContaining({ reasonClass: 'APPLICABLE_PHYSICAL_ABSENCE' }),
+    }));
+    expect(result.issues.filter(i=>i.title.includes('no in-repo') || i.title.includes('no importer'))).toEqual([]);
     for(const file of partial) expect(result.detectorErrors.some(e=>e.id==='dead-code-candidate' && e.message.includes(file.relativePath) && e.message.includes('UNAVAILABLE'))).toBe(true);
     expect(result.detectorErrors.some(e=>e.id==='test-rot' && e.message.includes('missing-source-import'))).toBe(true);
     // Direct provider callers remain strict unless they explicitly defer to consumers.

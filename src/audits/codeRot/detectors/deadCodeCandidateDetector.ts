@@ -3,6 +3,9 @@ import { isBuiltin } from "node:module";
 import { hasImmediateRelativeSpelling, KitSourceEvidenceAcquisitionError, qualifyKitImportPredicate } from "../../core/kitSourceEvidence.js";
 import { kitPredicateContent, requireCompleteKitOccurrence } from "../utils/sourceFactsLookup.js";
 import type { AuditDetector, AuditDetectorContext } from "../../core/auditRegistry.js";
+import { planFacts03Request } from "../../core/auditRegistry.js";
+import { facts03LegacyOptionalBound, type Facts03NormalizedProof, type Facts03TargetBound } from "../../core/kitFacts03Consumer.js";
+import { FACTS03_SUPPLEMENTS, type Facts03SupplementSelection } from "../../core/kitSourceProvider.js";
 import type { AuditIssue } from "../../core/auditIssue.js";
 import type { InventoryFileEntry } from "../../core/projectInventory.js";
 import type { PackageTruth } from "../../core/sourceOfTruth.js";
@@ -27,6 +30,8 @@ import { isJvmLifecycleOrConventionalDeclarationName, jvmImportSimpleName, jvmIm
 //     is out of scope for a bounded regex-based detector. Not implemented.
 // ---------------------------------------------------------------------------
 
+import { coverageAcquisitionReason, type CoverageAttribution, type CoverageSpan } from "../../core/auditCoverage.js";
+
 const DETECTOR_ID = "dead-code-candidate";
 const SCRIPT_ORIGIN_PROOF_REQUIRED = "Script reference origins require a qualified R3 selected-domain proof.";
 export const MAX_READ_BYTES = 200_000;
@@ -37,6 +42,65 @@ const PLANNED_LABEL_PATTERN = /\b(planned|future|roadmap|not implemented|not yet
 const SETUP_FILE_PATTERN = /setup[tT]ests?|vitest\.setup|test-setup/i;
 const PYTHON_DECLARATION_PREDICATE = "possibly-unreferenced-python-declaration";
 const JVM_DECLARATION_PREDICATE = "possibly-unreferenced-jvm-declaration";
+
+type ReferenceMember = Extract<Facts03SupplementSelection["member"],
+  "packageReferenceProof" | "resourceReferenceProof" | "destinationDomainProof" | "powerShellReferenceOriginProof">;
+
+type ReferenceObligation = {
+  path: string;
+  predicates: readonly string[];
+  member?: ReferenceMember;
+  factId?: string;
+  span?: CoverageSpan;
+  linkedFact?: { factId: string; span?: CoverageSpan };
+  reasonCodes?: readonly string[];
+  detail: string;
+  bound: Facts03TargetBound;
+  witnesses: readonly string[];
+};
+
+function referenceBound(paths: readonly string[] | undefined): Facts03TargetBound {
+  return paths === undefined ? { kind: "OPEN" } : { kind: "FINITE", paths };
+}
+
+function referenceSelectionKey(selection: Facts03SupplementSelection): string {
+  return JSON.stringify([selection.member, "factId" in selection ? selection.factId : selection.path]);
+}
+
+function referenceSpan(span: { startLine: number; startColumn: number | null; endLine: number | null; endColumn: number | null }): string {
+  return `${span.startLine}:${span.startColumn ?? "?"}-${span.endLine ?? "?"}:${span.endColumn ?? "?"}`;
+}
+
+function projectReferenceEvidence(value: Facts03NormalizedProof): {
+  bound: Facts03TargetBound; witnesses: readonly string[]; detail: string; inventoryIncomplete?: boolean;
+} {
+  switch (value.member) {
+    case "packageReferenceProof":
+      return { bound: value.selectedTargetBound,
+        witnesses: value.selectedSourceWitnesses.map(route => route.path),
+        detail: `${referenceSpan(value.proof.originSpan)}; ${value.proof.referenceKind} ${value.proof.routeKind} ${value.proof.routeCompleteness}; ${value.selectedSourceWitnesses
+          .map(route => `${route.role}/${route.entryKind} ${route.path}`).join(", ")}` };
+    case "resourceReferenceProof":
+      return { bound: value.executableTargetBound, witnesses: [],
+        detail: `${referenceSpan(value.proof.originSpan)}; physical ${value.physicalEvidence.kind}${
+          value.physicalEvidence.kind === "PRESENT" ? ` ${value.physicalEvidence.target.path}` :
+            value.physicalEvidence.kind === "ABSENT" ? ` ${value.physicalEvidence.path}` : ""}; executable ${value.executableDomainRelation}` };
+    case "destinationDomainProof":
+      return { bound: value.selectedTargetBound,
+        witnesses: value.alternatives.flatMap(({ observation }) => observation.selectedSourceWitnesses.map(target => target.path)),
+        detail: `${referenceSpan(value.proof.originSpan)}; operand ${value.proof.operandCompleteness}; alternatives ${value.alternatives
+          .map(({ observation, route, selectedTargetBound }) => `#${observation.alternativeIndex} ${observation.destinationKind} ${observation.qualification} ${selectedTargetBound.kind}${
+            route?.kind === "resource" ? ` physical ${route.physicalEvidence.kind} executable ${route.executableDomainRelation}` : ""} ${observation.reasonCodes.join(", ")}`).join(" | ")}` };
+    case "powerShellReferenceOriginProof":
+      return { bound: value.selectedTargetBound,
+        witnesses: value.observations.flatMap(({ selectedSourceWitness }) => selectedSourceWitness ? [selectedSourceWitness.path] : []),
+        inventoryIncomplete: value.proof.observationCoverage !== "complete",
+        detail: `AST inventory ${value.proof.observationCoverage}; observations ${value.observations.map(({ observation, selectedTargetBound }) =>
+          `#${observation.observationIndex} at ${referenceSpan(observation.commandSpan)} ${observation.qualification} physical ${observation.physicalState} ${selectedTargetBound.kind} ${observation.reasonCodes.join(", ")}`).join(" | ")}` };
+    default:
+      throw new KitSourceEvidenceAcquisitionError("artifact-invalid", "Unexpected FACTS03 proof for a file-reference obligation.");
+  }
+}
 
 function isJvmLanguage(language: string): boolean {
   return language === "java" || language === "kotlin";
@@ -64,6 +128,7 @@ export const DEAD_CODE_CANDIDATE_DETECTOR: AuditDetector = {
     const declarationPredicates: string[] = [];
     const unavailablePredicates = new Set<string>();
     const r3 = ctx.kitSourceReader?.expressionDomains;
+    const facts03 = ctx.kitSourceReader?.facts03Producer;
     const positiveReferences = collectRelativeImportBasenames(r3 && ctx.sourceFacts ? {
       ...ctx.sourceFacts, files: ctx.sourceFacts.files.filter(file => file.language !== "javascript" && file.language !== "typescript"),
     } : ctx.sourceFacts);
@@ -97,7 +162,14 @@ export const DEAD_CODE_CANDIDATE_DETECTOR: AuditDetector = {
     // spelling is a separate opportunity to obtain an authenticated witness.
     const triedIndexedFallbacks = new Set<string>();
     const boundedScriptOrigins = new Map<string, Set<string>>();
-    const pendingFileGaps: { path: string; predicate: string; reason: string; possibleTargets?: ReadonlySet<string> }[] = [];
+    const pendingFileGaps: { path: string; predicate: string; reason: string; possibleTargets?: ReadonlySet<string>; inventory?: true; attribution?: CoverageAttribution }[] = [];
+    const referenceObligations: ReferenceObligation[] = [];
+    const witness = (paths: readonly string[]) => {
+      for (const target of paths) {
+        exactReferences.add(target);
+        unwitnessedCandidates.delete(target);
+      }
+    };
     if (predicates.length === 0) {
       // No semantic import inventory is consumed when every absence family
       // has no remaining candidate. Raw fixture checks retain their own proof.
@@ -111,10 +183,10 @@ export const DEAD_CODE_CANDIDATE_DETECTOR: AuditDetector = {
         }
       }
     }
-    const reportGap = (filePath: string, predicate: string, reason: string, targetScoped = false) => {
+    const reportGap = (filePath: string, predicate: string, reason: string, targetScoped = false, attribution?: CoverageAttribution) => {
       if (!ctx.reportUnavailable) throw new KitSourceEvidenceAcquisitionError("capability-insufficient", reason);
       if (!targetScoped) unavailablePredicates.add(predicate);
-      ctx.reportUnavailable(DETECTOR_ID, predicate, filePath, reason);
+      ctx.reportUnavailable(DETECTOR_ID, predicate, filePath, reason, undefined, attribution);
     };
     const unavailable = (filePath: string, reason: string, affectedPredicates: readonly string[], possibleTargets?: ReadonlySet<string>) => {
       for (const predicate of affectedPredicates) {
@@ -126,8 +198,14 @@ export const DEAD_CODE_CANDIDATE_DETECTOR: AuditDetector = {
       specifier.startsWith("node:") && isBuiltin(specifier);
     if (r3 && filePredicates.size) {
       for (const script of ctx.inventory.scriptFiles) {
-        if (script.role !== "config") unavailable(script.relativePath,
-          SCRIPT_ORIGIN_PROOF_REQUIRED, [...filePredicates.keys()]);
+        if (script.role === "config") continue;
+        const affected = [...filePredicates.keys()];
+        if (facts03 && /\.ps1$/i.test(script.relativePath) && ctx.facts03Requirements?.some(requirement =>
+          requirement.detectorId === DETECTOR_ID && requirement.member === "powerShellReferenceOriginProof" &&
+          requirement.path === script.relativePath)) {
+          referenceObligations.push({ path: script.relativePath, predicates: affected, member: "powerShellReferenceOriginProof",
+            detail: "PowerShell reference origin", bound: referenceBound(undefined), witnesses: [] });
+        } else unavailable(script.relativePath, SCRIPT_ORIGIN_PROOF_REQUIRED, affected);
       }
     }
     if (predicates.length && ctx.sourceFacts?.provider === "kit") {
@@ -166,6 +244,7 @@ export const DEAD_CODE_CANDIDATE_DETECTOR: AuditDetector = {
               source: { kind: "file", identity: entry.relativePath }, capability: "imports", actualStatus: "not-required",
               status: "NOT_APPLICABLE", mandatory: false, diagnostic: "",
               reason: "Authenticated entire-file ambient stub cannot contribute executable references." });
+            if (facts03) boundedScriptOrigins.set(entry.relativePath, new Set(affected));
             continue;
           }
           const reader = ctx.kitSourceReader!;
@@ -173,8 +252,11 @@ export const DEAD_CODE_CANDIDATE_DETECTOR: AuditDetector = {
             const linkedBound = linkedDestination?.selectedTargetUpperBound;
             return {
               linkedImportFactId,
+              linkedDestination,
               proof,
-              positivePaths: linkedDestination?.positivePath ? [linkedDestination.positivePath] : proof.positivePaths,
+              positivePaths: linkedDestination?.positivePath
+                ? (facts03 ? [...new Set([...proof.positivePaths, linkedDestination.positivePath])] : [linkedDestination.positivePath])
+                : proof.positivePaths,
               selectedTargetUpperBound: linkedBound ?? proof.selectedTargetUpperBound,
               excludesSelectedDomain: linkedBound?.length === 0 || proof.excludesSelectedDomain,
             };
@@ -183,27 +265,30 @@ export const DEAD_CODE_CANDIDATE_DETECTOR: AuditDetector = {
             throw new KitSourceEvidenceAcquisitionError("snapshot-mismatch", "Reverse-reference proof belongs to a different Kit snapshot.");
           }
           const linked = new Set(domains.map(d => d.linkedImportFactId));
-          for (const { positivePaths } of domains) for (const target of positivePaths) {
-            exactReferences.add(target);
-            unwitnessedCandidates.delete(target);
-          }
+          if (facts03) linked.delete(undefined);
+          for (const { positivePaths } of domains) witness(positivePaths);
 
           const staticImports = file.imports.filter(imp => !linked.has(imp.provenance?.factId));
           const reExports = reader.reExportTargets?.(entry.relativePath) ?? [];
           const accountedImports = reader.explicitImportsCompleteWithExpressions?.(entry.relativePath, file.imports.length);
-          const importsComplete = qualifyKitImportPredicate(file) === "QUALIFIED_NEGATIVE" || accountedImports;
+          const explicitFactsQualified = file.imports.every(imp => qualifyKitImportPredicate(file, imp) === "QUALIFIED_POSITIVE");
+          const importsComplete = qualifyKitImportPredicate(file) === "QUALIFIED_NEGATIVE" ||
+            accountedImports && (!facts03 || explicitFactsQualified);
           const exportsComplete = file.kit?.capabilities.exports === "complete" &&
             reExports.length === file.exports.filter(fact => fact.exportOrigin === "re-export").length;
           const inventoriesComplete = importsComplete && exportsComplete;
           const newProfile = reader.ordinarySourceReference === true;
-          if (reader.expressionReference && file.kit?.capabilities.imports === "partial" && accountedImports &&
-              domains.length && file.imports.every(imp => qualifyKitImportPredicate(file, imp) === "QUALIFIED_POSITIVE")) {
+          if ((reader.expressionReference || facts03) && file.kit?.capabilities.imports === "partial" && accountedImports &&
+              domains.length && explicitFactsQualified) {
             ctx.reportCoverage?.({ detectorId: DETECTOR_ID, predicate: "imports evidence",
               source: { kind: "file", identity: entry.relativePath }, capability: "imports",
               actualStatus: "partial", status: "QUALIFIED", mandatory: true, diagnostic: "",
               reason: "Authenticated explicit imports and complete expression inventory account for the import observations.",
               proof: { kind: "import-domain", snapshotId: reader.snapshotId,
-                references: domains.map(({ proof }) => proof.expressionFactId) } });
+                references: domains.map(({ proof }) => proof.expressionFactId) },
+              attribution: { precision: "AGGREGATE_SCOPE", predicateId: "registry-capability-evidence", aggregateScope: "file-capability",
+                reasonClass: "OTHER", evidenceProfiles: ["ordinary-import-domain"],
+                relatedFacts: domains.map(({ proof }) => ({ factId: proof.expressionFactId })) } });
           }
           const possiblePaths = new Set(domains.flatMap(({ selectedTargetUpperBound }) => selectedTargetUpperBound ?? []));
           let bounded = inventoriesComplete && domains.every(({ selectedTargetUpperBound, excludesSelectedDomain }) =>
@@ -220,10 +305,52 @@ export const DEAD_CODE_CANDIDATE_DETECTOR: AuditDetector = {
             (!selectedTargetUpperBound || selectedTargetUpperBound.some(target => !exactReferences.has(target))))
             .map(({ proof }) => "dynamic import [" + proof.expressionFactId + "]: " + (proof.reasonCode ?? proof.outcome));
           const blockers = newProfile ? [...inventoryBlockers, ...expressionBlockers] : [];
+          if (facts03) {
+            for (const blocker of inventoryBlockers) for (const predicate of affected) {
+              pendingFileGaps.push({ path: entry.relativePath, predicate, inventory: true,
+                reason: `FACTS03 snapshot ${reader.snapshotId}: ${blocker}; observation inventory OPEN.`,
+                attribution: { precision: "AGGREGATE_SCOPE", aggregateScope: blocker === "incomplete import inventory"
+                  ? "origin-import-inventory" : "origin-re-export-inventory",
+                  reasonClass: "INCOMPLETE_OBSERVATION_INVENTORY", boundState: "OPEN",
+                  evidenceProfiles: ["ordinary-capability-inventory"] } });
+            }
+            for (const domain of domains) {
+              const linkedFact = domain.linkedImportFactId
+                ? file.imports.find(imp => imp.provenance?.factId === domain.linkedImportFactId) : undefined;
+              const span = linkedFact?.provenance;
+              const witnesses = new Set(domain.positivePaths);
+              let linkedUnavailable = "";
+              if (domain.linkedImportFactId && !domain.linkedDestination && unwitnessedCandidates.size) {
+                try {
+                  const linkedProof = await reader.importTarget(domain.linkedImportFactId);
+                  const target = linkedProof.qualifiedSourceReferencePath ?? linkedProof.exactSelectedPath;
+                  if (target) {
+                    if (domain.excludesSelectedDomain || domain.selectedTargetUpperBound && !domain.selectedTargetUpperBound.includes(target)) {
+                      throw new KitSourceEvidenceAcquisitionError("artifact-invalid", "Qualified linked reference contradicts the expression bound.");
+                    }
+                    witnesses.add(target);
+                    witness([target]);
+                  }
+                } catch (error) {
+                  if (!(error instanceof KitSourceEvidenceAcquisitionError) || error.category !== "capability-insufficient") throw error;
+                  linkedUnavailable = `; linked ordinary proof unavailable (${error.message})`;
+                }
+              }
+              referenceObligations.push({ path: entry.relativePath, predicates: affected,
+                member: "destinationDomainProof", factId: domain.proof.expressionFactId,
+                linkedFact: domain.linkedImportFactId ? { factId: domain.linkedImportFactId, span } : undefined,
+                reasonCodes: domain.proof.reasonCode ? [domain.proof.reasonCode] : undefined,
+                detail: `dynamic import${domain.linkedImportFactId ? ` (linked ${domain.linkedImportFactId}${span ? ` at ${referenceSpan(span)}` : ""})` : ""}: ${domain.proof.reasonCode ?? domain.proof.outcome}${linkedUnavailable}`,
+                bound: referenceBound(domain.excludesSelectedDomain ? [] : domain.selectedTargetUpperBound),
+                witnesses: [...witnesses] });
+            }
+            // Edges and observation inventories now retain separate obligations.
+            boundedScriptOrigins.set(entry.relativePath, new Set(affected));
+          }
 
           const targetProofs = new Map<string, Awaited<ReturnType<typeof reader.importTarget>>>();
           const recordEdge = async (kind: string, specifier: string, factId: string, indexedTarget?: string, request = true) => {
-            if (builtinReference(specifier)) return;
+            if (!facts03 && builtinReference(specifier)) return;
             let proof = targetProofs.get(factId);
             let unavailableReason: string | undefined;
             if (!proof && request) {
@@ -246,10 +373,30 @@ export const DEAD_CODE_CANDIDATE_DETECTOR: AuditDetector = {
                 reason: target === proof?.exactSelectedPath
                   ? "Kit confirms one selected immediate target for this recorded module reference."
                   : "Kit qualifies one selected static source reference for this recorded module reference.",
-                proof: { kind: "import-target", snapshotId: reader.snapshotId, references: [factId, target] } });
+                proof: { kind: "import-target", snapshotId: reader.snapshotId, references: [factId, target] },
+                attribution: { predicateId: "selected module reference", precision: "EXACT_SUBJECT", factId,
+                  span: file.imports.find(imp => imp.provenance?.factId === factId)?.provenance ??
+                    file.exports.find(fact => fact.provenance?.factId === factId)?.provenance,
+                  reasonClass: "QUALIFIED_POSITIVE", evidenceProfiles: ["ordinary-import-target"] } });
             }
             const legacyExclusion = indexedTarget === undefined && proof?.status === "proven-missing";
             const bound = (newProfile ? proof?.selectedTargetUpperBound : undefined) ?? (legacyExclusion ? [] : undefined);
+            if (facts03) {
+              const provenance = file.imports.find(imp => imp.provenance?.factId === factId)?.provenance ??
+                file.exports.find(fact => fact.provenance?.factId === factId)?.provenance;
+              const span = provenance;
+              const member = /\.(json|css)$/i.test(specifier) ? "resourceReferenceProof"
+                : /^\.\.?($|\/)/.test(specifier) ? undefined : "packageReferenceProof";
+              const witnesses = [proof?.exactSelectedPath, proof?.qualifiedSourceReferencePath].filter((target): target is string =>
+                !!target && (!indexedTarget || indexedTarget === target));
+              const immediateBound = proof?.selectionComplete && proof.exactSelectedPath && witnesses.includes(proof.exactSelectedPath)
+                ? [proof.exactSelectedPath] : undefined;
+              referenceObligations.push({ path: entry.relativePath, predicates: affected, factId, member, witnesses, span,
+                reasonCodes: [proof?.reasonCode, proof?.ordinarySourceReferenceReason].filter((code): code is NonNullable<typeof code> => code != null),
+                bound: referenceBound(proof?.selectedTargetUpperBound ?? immediateBound ?? (!member ? bound : undefined)),
+                detail: `${kind} ${JSON.stringify(specifier)}${span ? ` at ${referenceSpan(span)}` : ""}: ${unavailableReason ?? proof?.ordinarySourceReferenceReason ?? proof?.reasonCode ?? "ordinary proof unavailable"}` });
+              return;
+            }
             if (bound) {
               for (const target of bound) possiblePaths.add(target);
               if (bound.length === 0) {
@@ -259,7 +406,10 @@ export const DEAD_CODE_CANDIDATE_DETECTOR: AuditDetector = {
                   status: "QUALIFIED", mandatory: false, diagnostic: "",
                   reason: proof?.directExternalReferenceExcluded ? "Kit qualified a direct external package outside the selected source domain."
                     : "Kit exhausted the recorded module reference's candidates in the complete selection.",
-                  proof: { kind: "import-target", snapshotId: reader.snapshotId, references: [factId, ...(legacyExclusion ? proof!.candidatePaths : [])] } });
+                  proof: { kind: "import-target", snapshotId: reader.snapshotId, references: [factId, ...(legacyExclusion ? proof!.candidatePaths : [])] },
+                  attribution: { predicateId: "selected module exclusion", precision: "EXACT_SUBJECT", factId,
+                    reasonClass: "QUALIFIED_EXCLUSION", boundState: "FINITE", evidenceProfiles: ["ordinary-import-target"],
+                    reasonCodes: proof?.reasonCode ? [proof.reasonCode] : undefined } });
               } else if (bound.some(target => !exactReferences.has(target))) {
                 blockers.push(kind + " " + JSON.stringify(specifier) + " [" + factId + "]: qualified domain still permits " + bound.join(", "));
               }
@@ -277,8 +427,13 @@ export const DEAD_CODE_CANDIDATE_DETECTOR: AuditDetector = {
           };
 
           for (const imp of staticImports) {
-            if (!unwitnessedCandidates.size) break;
+            if (!unwitnessedCandidates.size && !facts03) break;
             if (qualifyKitImportPredicate(file, imp) !== "QUALIFIED_POSITIVE" || !imp.provenance?.factId) {
+              if (facts03) {
+                unavailable(entry.relativePath,
+                  `Unqualified import fact ${imp.provenance?.factId ?? "(missing ID)"} at line ${imp.line ?? "unknown"}; FACTS03 snapshot ${reader.snapshotId}.`, affected);
+                continue;
+              }
               bounded = false;
               legacyExclusionProbe = false;
               blockers.push("unqualified import fact: " + JSON.stringify(imp.source));
@@ -286,6 +441,7 @@ export const DEAD_CODE_CANDIDATE_DETECTOR: AuditDetector = {
             }
             const indexedTarget = imp.importResolution === "resolved-local" && imp.targetPaths?.length === 1
               ? imp.targetPaths[0] : undefined;
+            if (!unwitnessedCandidates.size) continue;
             let legacyPositiveProbe = false;
             if (!newProfile && indexedTarget && unwitnessedCandidates.has(indexedTarget)) {
               const immediate = hasImmediateRelativeSpelling(entry.relativePath, imp.source, indexedTarget);
@@ -293,12 +449,13 @@ export const DEAD_CODE_CANDIDATE_DETECTOR: AuditDetector = {
               if (!immediate) triedIndexedFallbacks.add(indexedTarget);
             }
             await recordEdge("import", imp.source, imp.provenance.factId, indexedTarget,
-              newProfile || legacyPositiveProbe || legacyExclusionProbe);
+              !!facts03 || newProfile || legacyPositiveProbe || legacyExclusionProbe);
           }
           for (const fact of reExports) {
             if (!unwitnessedCandidates.size) break;
-            await recordEdge("re-export", fact.sourceSpecifier, fact.id, undefined, newProfile || fact.sourceSpecifier.startsWith("."));
+            await recordEdge("re-export", fact.sourceSpecifier, fact.id, undefined, !!facts03 || newProfile || fact.sourceSpecifier.startsWith("."));
           }
+          if (facts03) continue;
           if (!newProfile) blockers.push(...expressionBlockers, ...inventoryBlockers);
           if (bounded) boundedScriptOrigins.set(entry.relativePath, new Set(affected));
           if (bounded && possiblePaths.size === 0) {
@@ -354,10 +511,115 @@ export const DEAD_CODE_CANDIDATE_DETECTOR: AuditDetector = {
       const script = sourceRootScript(pkg, file.relativePath);
       if (!script || exactReferences.has(file.relativePath)) continue;
       exactReferences.add(file.relativePath);
+      unwitnessedCandidates.delete(file.relativePath);
       ctx.reportCoverage?.({ detectorId: DETECTOR_ID, predicate: "selected package script root",
         source: { kind: "file", identity: file.relativePath }, capability: "imports",
         actualStatus: "positive-witness", status: "QUALIFIED", mandatory: false, diagnostic: "",
-        reason: 'package.json script ' + JSON.stringify(script) + ' identifies this selected entry or configuration file.' });
+        reason: 'package.json script ' + JSON.stringify(script) + ' identifies this selected entry or configuration file.',
+        attribution: { precision: "UNATTRIBUTED", sourceRole: "candidate", reasonClass: "QUALIFIED_POSITIVE",
+          evidenceProfiles: ["ordinary-package-script"] } });
+    }
+    if (facts03 && ctx.sourceFacts && ctx.kitSourceReader) {
+      const reader = ctx.kitSourceReader;
+      const snapshot = ctx.sourceFacts;
+      const requests = new Map<string, Facts03SupplementSelection>();
+      const relevant = (obligation: ReferenceObligation) => obligation.predicates.some(predicate =>
+        filePredicates.get(predicate)!.some(candidate => unwitnessedCandidates.has(candidate.relativePath) &&
+          (obligation.bound.kind === "OPEN" || obligation.bound.paths.includes(candidate.relativePath))));
+      const plans = referenceObligations.map(obligation => {
+        if (!obligation.member) return;
+        const subject = obligation.factId ? { path: obligation.path, factId: obligation.factId } : { path: obligation.path };
+        const plan = planFacts03Request(ctx.facts03Requirements ?? [], DETECTOR_ID, obligation.member,
+          subject, snapshot, reader, !relevant(obligation));
+        if (plan.status === "NEEDS_SUPPLEMENT") requests.set(referenceSelectionKey(plan.selection), plan.selection);
+        return plan;
+      });
+      const results = requests.size ? await reader.readFacts03Evidence!([...requests.values()]) : [];
+      const bySelection = new Map(results.map(result => [referenceSelectionKey(result.selection), result]));
+      for (const [index, obligation] of referenceObligations.entries()) {
+        const plan = plans[index];
+        const result = plan?.status === "NEEDS_SUPPLEMENT" ? bySelection.get(referenceSelectionKey(plan.selection)) : undefined;
+        if (plan?.status === "NEEDS_SUPPLEMENT" && !result) {
+          throw new KitSourceEvidenceAcquisitionError("artifact-invalid", "FACTS03 reader omitted a planned result.");
+        }
+        let bound = obligation.bound;
+        let inventory: true | undefined;
+        let detail = obligation.detail;
+        let profile = obligation.member ? FACTS03_SUPPLEMENTS[obligation.member].capability : "ordinary-source-reference";
+        const value = result?.status === "AVAILABLE" ? result.value : undefined;
+        const acquisitionCode = result?.status === "UNAVAILABLE" ? result.reason : plan?.status === "UNAVAILABLE" ? plan.reason : undefined;
+        const evidenceProfile = obligation.member === "packageReferenceProof" ? "P01"
+          : obligation.member === "resourceReferenceProof" ? "P02"
+            : obligation.member === "destinationDomainProof" ? "P03"
+              : obligation.member === "powerShellReferenceOriginProof" ? "P06" : "ordinary-source-reference";
+        const evidenceAttribution = (): Omit<CoverageAttribution, "reasonClass"> => ({
+          precision: obligation.factId ? "EXACT_SUBJECT" : "AGGREGATE_SCOPE",
+          aggregateScope: obligation.factId ? undefined : "powershell-reference-origin",
+          factId: obligation.member === "destinationDomainProof" ? undefined : obligation.factId,
+          expressionId: obligation.member === "destinationDomainProof" ? obligation.factId : undefined,
+          relatedFacts: obligation.linkedFact ? [obligation.linkedFact] : undefined,
+          span: value && "originSpan" in value.proof ? value.proof.originSpan : obligation.span,
+          boundState: bound.kind, evidenceProfiles: [evidenceProfile], producerProfile: value?.proof.profile,
+          reasonCodes: [...(obligation.reasonCodes ?? []), ...(value?.proof.reasonCodes ?? []), ...(acquisitionCode ? [acquisitionCode] : [])],
+          alternatives: value?.member === "destinationDomainProof" ? value.alternatives.map(({ observation, selectedTargetBound }) => ({
+            id: observation.alternativeIndex, boundState: selectedTargetBound.kind, qualification: observation.qualification,
+            reasonCodes: [...observation.reasonCodes, ...(observation.routeEvidence?.reasonCodes ?? [])],
+          })) : undefined,
+          observations: value?.member === "powerShellReferenceOriginProof" ? value.observations.map(({ observation, selectedTargetBound }) => ({
+            id: observation.observationIndex, span: observation.commandSpan, operandSpan: observation.operandSpan,
+            reasonCodes: observation.reasonCodes, boundState: selectedTargetBound.kind,
+            qualification: observation.qualification, physicalState: observation.physicalState,
+          })) : undefined,
+        });
+        if (result?.status === "AVAILABLE") {
+          const proof = result.value.proof;
+          if (proof.snapshotId !== reader.snapshotId || proof.originFile !== obligation.path || result.value.member !== obligation.member) {
+            throw new KitSourceEvidenceAcquisitionError("artifact-invalid", "FACTS03 proof differs from the current reference obligation.");
+          }
+          const projection = projectReferenceEvidence(result.value);
+          const supplemental = projection.bound;
+          if (supplemental.kind === "FINITE" && obligation.witnesses.some(target => !supplemental.paths.includes(target)) ||
+              result.value.member === "destinationDomainProof" && bound.kind === "FINITE" &&
+              projection.witnesses.some(target => bound.kind === "FINITE" && !bound.paths.includes(target))) {
+            throw new KitSourceEvidenceAcquisitionError("artifact-invalid",
+              `Conflicting qualified destinations for ${obligation.path} [${obligation.factId}].`);
+          }
+          if (result.value.member === "destinationDomainProof" && bound.kind === "FINITE" && supplemental.kind === "FINITE") {
+            // Both qualified bounds describe the same selected expression domain.
+            bound = referenceBound(bound.paths.filter(target => supplemental.paths.includes(target)));
+          } else bound = supplemental;
+          witness(projection.witnesses);
+          inventory = projection.inventoryIncomplete ? true : undefined;
+          profile = proof.profile;
+          detail += `; ${projection.detail}; ${proof.reasonCodes.join(", ")}`;
+          if (projection.witnesses.length || bound.kind === "FINITE") {
+            ctx.reportCoverage?.({ detectorId: DETECTOR_ID, predicate: bound.kind === "FINITE" ? "selected file reference domain" : "selected file reference witness",
+              source: { kind: "file", identity: obligation.path }, capability: "imports", actualStatus: bound.kind,
+              status: "QUALIFIED", mandatory: false, diagnostic: "",
+              reason: `${profile} snapshot ${reader.snapshotId} [${obligation.factId ?? "origin"}]; ${projection.detail}; witnesses ${JSON.stringify(projection.witnesses)}; bound ${JSON.stringify(bound)}.`,
+              attribution: { ...evidenceAttribution(), predicateId: bound.kind === "FINITE" ? "selected file reference domain" : "selected file reference witness",
+                reasonClass: projection.witnesses.length ? "QUALIFIED_POSITIVE"
+                  : bound.kind === "FINITE" && bound.paths.length === 0 ? "QUALIFIED_EXCLUSION" : "OTHER" } });
+          }
+        } else if (result?.status === "UNAVAILABLE") {
+          if (obligation.member === "powerShellReferenceOriginProof") inventory = true;
+          detail += `; ${result.reason}${result.detail ? ` (${result.detail})` : ""}`;
+        } else if (plan?.status === "UNAVAILABLE") {
+          if (obligation.member === "powerShellReferenceOriginProof") inventory = true;
+          detail += `; ${plan.reason}`;
+        }
+        const possibleTargets = facts03LegacyOptionalBound(bound);
+        for (const predicate of obligation.predicates) {
+          pendingFileGaps.push({ path: obligation.path, predicate, inventory,
+            attribution: { ...evidenceAttribution(), reasonClass: coverageAcquisitionReason(acquisitionCode,
+              acquisitionCode && acquisitionCode !== "capability-insufficient" ? "ACQUISITION_UNAVAILABLE"
+                : value?.member === "powerShellReferenceOriginProof" && (value.proof.observationCoverage === "unsupported" ||
+                  value.proof.reasonCodes.includes("PARSER_UNAVAILABLE")) ? "UNSUPPORTED_PROFILE_OR_PLATFORM"
+                  : inventory ? "INCOMPLETE_OBSERVATION_INVENTORY" : bound.kind === "OPEN" ? "OPEN_REFERENCE_DOMAIN" : "UNRESOLVED_DESTINATION") },
+            possibleTargets: possibleTargets === undefined ? undefined : new Set(possibleTargets),
+            reason: `${profile} snapshot ${reader.snapshotId} [${obligation.factId ?? "origin"}]; ${detail}; bound ${JSON.stringify(bound)}.` });
+        }
+      }
     }
     const remainingFilePredicates = new Set(filePredicates.keys());
     for (const [predicate, candidates] of filePredicates) {
@@ -368,24 +630,51 @@ export const DEAD_CODE_CANDIDATE_DETECTOR: AuditDetector = {
         actualStatus: "positive-witness", status: "NOT_APPLICABLE", mandatory: false, diagnostic: "",
         reason: "Every eligible candidate has an authenticated positive path witness." });
     }
-    const blocks = (gap: typeof pendingFileGaps[number], candidate: string) =>
-      !exactReferences.has(candidate) && (!gap.possibleTargets || gap.possibleTargets.has(candidate));
-    const applicableGaps = pendingFileGaps.filter(gap => remainingFilePredicates.has(gap.predicate) &&
+    const applicableGaps = pendingFileGaps.filter(gap => (gap.inventory || remainingFilePredicates.has(gap.predicate)) &&
       (gap.reason !== SCRIPT_ORIGIN_PROOF_REQUIRED || !boundedScriptOrigins.get(gap.path)?.has(gap.predicate)));
+    let references = new Set(positiveReferences);
+    const blocks = (gap: typeof pendingFileGaps[number], candidate: string) =>
+      !exactReferences.has(candidate) && (!facts03 || !references.has(baseNameNoExt(candidate).toLowerCase())) &&
+      (!gap.possibleTargets || gap.possibleTargets.has(candidate));
+    let rawFailure: string | undefined;
+    const rawReferenceCheckNeeded = facts03 && [...remainingFilePredicates].some(predicate =>
+      !unavailablePredicates.has(predicate) && filePredicates.get(predicate)!.some(candidate =>
+        !exactReferences.has(candidate.relativePath) &&
+        !applicableGaps.some(gap => gap.predicate === predicate && blocks(gap, candidate.relativePath))));
+    if (rawReferenceCheckNeeded) {
+      try { references = await buildReverseReferenceIndex(ctx, positiveReferences); }
+      catch (error) {
+        if (!(error instanceof KitSourceEvidenceAcquisitionError) || error.category !== "capability-insufficient" || !ctx.reportCoverage) throw error;
+        rawFailure = error.message;
+      }
+    }
     const blockedPaths = new Map<string, Set<string>>();
     for (const gap of applicableGaps) {
       const affected = filePredicates.get(gap.predicate)!.filter(candidate => blocks(gap, candidate.relativePath));
-      if (!affected.length) continue;
+      if (!affected.length && !gap.inventory) continue;
       const paths = blockedPaths.get(gap.predicate) ?? new Set<string>();
       for (const candidate of affected) paths.add(candidate.relativePath);
-      blockedPaths.set(gap.predicate, paths);
-      reportGap(gap.path, gap.predicate, gap.reason, true);
+      if (paths.size) blockedPaths.set(gap.predicate, paths);
+      reportGap(gap.path, gap.predicate, facts03
+        ? `${gap.reason}${gap.possibleTargets?.size ? " The qualified domain still permits " + [...gap.possibleTargets].sort().join(", ") + "." : ""} Remaining affected candidates: ${JSON.stringify(affected.map(candidate => candidate.relativePath).sort())}.`
+        : gap.reason, true, facts03 ? {
+          ...(gap.attribution ?? { precision: "UNATTRIBUTED", reasonClass: gap.reason === SCRIPT_ORIGIN_PROOF_REQUIRED
+            ? "UNSUPPORTED_PROFILE_OR_PLATFORM" : "OTHER" }),
+          predicateId: gap.predicate, candidateImpact: "known",
+          affectedCandidatePaths: affected.map(candidate => candidate.relativePath),
+        } : undefined);
     }
-    let references = new Set(positiveReferences);
     const availableFilePredicates = [...remainingFilePredicates].filter(predicate =>
       !unavailablePredicates.has(predicate) && filePredicates.get(predicate)!.some(candidate =>
         !exactReferences.has(candidate.relativePath) && !blockedPaths.get(predicate)?.has(candidate.relativePath)));
-    if (availableFilePredicates.length) {
+    if (rawFailure) {
+      for (const predicate of availableFilePredicates) {
+        unavailablePredicates.add(predicate);
+        ctx.reportCoverage?.({ detectorId: DETECTOR_ID, predicate,
+          source: { kind: "domain", identity: "selected project reverse-reference sources" }, capability: "raw-content",
+          actualStatus: "unavailable", status: "UNAVAILABLE", mandatory: true, diagnostic: "", reason: rawFailure });
+      }
+    } else if (!facts03 && availableFilePredicates.length) {
       try { references = await buildReverseReferenceIndex(ctx, r3 ? positiveReferences : undefined); }
       catch (error) {
         if (!(error instanceof KitSourceEvidenceAcquisitionError) || error.category !== "capability-insufficient" || !ctx.reportCoverage) throw error;
@@ -409,13 +698,15 @@ export const DEAD_CODE_CANDIDATE_DETECTOR: AuditDetector = {
           ctx.reportCoverage?.({ detectorId: DETECTOR_ID, predicate: predicate + " candidate exclusion",
             source: { kind: "file", identity: file }, capability: "imports", actualStatus: "disjoint-selected-domain",
             status: "QUALIFIED", mandatory: false, diagnostic: "",
-            reason: "The remaining bounded JS/TS import domains for this check exclude this candidate." });
+            reason: "The remaining bounded JS/TS import domains for this check exclude this candidate.",
+            attribution: { precision: "UNATTRIBUTED", sourceRole: "candidate", reasonClass: "QUALIFIED_EXCLUSION" } });
           continue;
         }
         ctx.reportCoverage?.({ detectorId: DETECTOR_ID, predicate: predicate + " blocked candidate",
           source: { kind: "file", identity: file }, capability: "imports", actualStatus: "unresolved",
           status: "UNDETERMINED", mandatory: false, diagnostic: "",
-          reason: "See " + predicate + " mandatory gaps. " + blockers.length + " pending origin records cannot rule out this path." });
+          reason: "See " + predicate + " mandatory gaps. " + blockers.length + " pending origin records cannot rule out this path.",
+          attribution: { precision: "UNATTRIBUTED", sourceRole: "candidate", reasonClass: "UNRESOLVED_DESTINATION" } });
       }
     }
 

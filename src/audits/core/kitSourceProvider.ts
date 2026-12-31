@@ -1,3 +1,6 @@
+import { authenticateRetainedKitRuntime, createKitProducerCatalog, custodyNodeEnvironment, readMember,
+  type AdmittedKitProducer, type QualifiedKitRuntime } from "./kitProducerAdmission.js";
+import { normalizeFacts03Evidence, type Facts03ConsumerResult } from "./kitFacts03Consumer.js";
 import { describeAuditFile, type AuditExecutionReceipt } from "./auditExecutionReceipt.js";
 import fs from "node:fs";
 import os from "node:os";
@@ -7,6 +10,7 @@ import { createKitBatchTransport, type KitBatchFamily, type KitBatchFallback, ty
 import { createKitLaunchGuard, type KitLaunchEvent, type KitLaunchGuard } from "./kitLaunchGuard.js";
 import { createKitStreamTransport, type KitStreamTransport, type KitStreamEvent } from "./kitStreamTransport.js";
 import { createRequire } from "node:module";
+import { isDeepStrictEqual } from "node:util";
 import { runMeasuredCommand, type MeasuredCommandInteraction, type MeasuredCommandResult, type RunMeasuredCommandOptions } from "../../core/runMeasuredCommand.js";
 import { adaptKitEvidenceToSourceFacts } from "./kitSourceAdapter.js";
 import {
@@ -46,6 +50,11 @@ import {
   hasImmediateRelativeSpelling,
   validateKitImportDomain,
   validateKitByteOccurrence,
+  validateFacts03Acquisition,
+  revalidateFacts03Proof,
+  type Facts03ValidationContext,
+  type Facts03ValidationResult,
+  type ValidatedFacts03Acquisition,
   type KitImportDomain,
   type KitByteOccurrence,
   type KitAmbientClassification,
@@ -176,7 +185,7 @@ const QUALIFIED_PUBLISHED_KIT_1_16_0 = Object.freeze({
   archiveUrl: "https://registry.npmjs.org/@dailephd/my-dev-kit/-/my-dev-kit-1.16.0.tgz",
 } satisfies KitCandidateExpectation & Record<string, string>);
 
-export const QUALIFIED_CURRENT_PUBLISHED_KIT = Object.freeze({
+export const QUALIFIED_PUBLISHED_KIT_1_16_1 = Object.freeze({
   packageName: KIT_PACKAGE_NAME,
   packageVersion: "1.16.1",
   artifactSchemaVersion: "1.2.0",
@@ -196,8 +205,208 @@ export const QUALIFIED_CURRENT_PUBLISHED_KIT = Object.freeze({
   } as const,
 } satisfies KitCandidateExpectation & Record<string, unknown>);
 
-const QUALIFIED_PUBLISHED_KITS = [QUALIFIED_PUBLISHED_KIT_1_16_0, QUALIFIED_CURRENT_PUBLISHED_KIT] as const;
-const QUALIFIED_PUBLISHED_CLI_DIGESTS: readonly string[] = QUALIFIED_PUBLISHED_KITS.map(profile => profile.cliSha256);
+// Published archive identity and separately verified upstream release tag.
+export const FACTS03_PUBLISHED_KIT = Object.freeze({
+  distributionId: "kit-1.16.4-published",
+  runtimeProfileId: "kit-facts03-predecessor",
+  packageName: KIT_PACKAGE_NAME,
+  packageVersion: "1.16.4",
+  artifactSchemaVersion: "1.2.0",
+  extractorRevision: "source-audit-v1.9.0",
+  releaseTag: "v1.16.4",
+  sourceSha: "e174d0fb88f9180be2f4f7578556d6dacfae8cba",
+  sourceTree: "51c6cc6383db2d17e3bf39c7de7ac1d6e71da6d3",
+  archiveUrl: "https://registry.npmjs.org/@dailephd/my-dev-kit/-/my-dev-kit-1.16.4.tgz",
+  archiveIntegrity: "sha512-NHPV/LPdTWvwmG8f61zhXRJWw9vi0xsTFWuz3kYUkj0ELJspo0H6wDuxXw7B1TOyEMiSGywnZuyd6ouFhMzmRg==",
+  archiveSha256: "30054db7f3b09c04e7aa94c1c2589e59a42d838dc66dc5ef7051a3d98a1e7cc9",
+  cliSha256: "d06601d08d729d86d01ba108dc2ddfb50002f722bd25092729cc6853633ec880",
+  supplementSchemaVersion: "1.0.0",
+  pathIdentityProfile: "selected-source-path-v1",
+} satisfies KitCandidateExpectation & Record<string, unknown>);
+
+export const FACTS03_PUBLISHED_KIT_1_16_5 = Object.freeze({
+  distributionId: "kit-1.16.5-published",
+  runtimeProfileId: "kit-facts03-configured-candidates-1.16.5",
+  packageName: KIT_PACKAGE_NAME,
+  packageVersion: "1.16.5",
+  artifactSchemaVersion: "1.2.0",
+  extractorRevision: "source-audit-v1.9.0",
+  releaseTag: "v1.16.5",
+  sourceSha: "1521d7ea3d76b33f0a8c4a5e0171e0bb1b22171a",
+  sourceTree: "286871c954bec2ce0a83d1bd5f671fbad2ef1c1c",
+  archiveUrl: "https://registry.npmjs.org/@dailephd/my-dev-kit/-/my-dev-kit-1.16.5.tgz",
+  archiveIntegrity: "sha512-II8pl8uUdS9wqhT6xgYk0nUziij/sVJB/heBmH+6HmSny0fzMPxhG9ozgzc/HTozNUzGRmzFGT2WuJv1phCJUA==",
+  archiveSha256: "e69f410db5f275ecaaa887e63a1ec533aaae48288acd856233b0d6c6cbab12ae",
+  archiveMemberCount: 60,
+  archiveMemberLedgerSha256: "8a487e9c62afe94f90e0648b65808552474a6816e8a0d76bb060438e2b7eaa65",
+  cliSha256: "65998d03b89cb8c9d967950bfa4d9b4edd086180a1c848a194a216f06290d767",
+  supplementSchemaVersion: "1.0.0",
+  pathIdentityProfile: "selected-source-path-v1",
+} satisfies KitCandidateExpectation & Record<string, unknown>);
+
+export const QUALIFIED_CURRENT_PUBLISHED_KIT = FACTS03_PUBLISHED_KIT_1_16_5;
+
+export const FACTS03_LOCAL_CORRECTION_KIT = Object.freeze({
+  distributionId: "kit-1.16.4-original-correction",
+  runtimeProfileId: "kit-facts03-configured-candidates",
+  packageName: KIT_PACKAGE_NAME,
+  packageVersion: "1.16.4",
+  artifactSchemaVersion: "1.2.0",
+  extractorRevision: "source-audit-v1.9.0",
+  baseCommit: "e174d0fb88f9180be2f4f7578556d6dacfae8cba",
+  sourceContentSha256: "49cedeafbd573daad41b0bac68997f1460189ee542ca975ea373012aa8f74611",
+  archiveIntegrity: "sha512-Y//n+agPfqFliJGhXc6fcwcbBGnsbTNZ0rVecu3FkwEEKSWy43+56BjQdHDBp3bnqUdi9P22WPFzkKjRUByIAg==",
+  archiveSha256: "5921fe240d2cc7868cafdc043801124891766b792e95b06ed1247c15a3612574",
+  cliSha256: "37ec2b5fd4794a90c5c47df3c3daf9f8409f0a462ed16aaba410bde85b9a58c9",
+  supplementSchemaVersion: "1.0.0",
+  pathIdentityProfile: "selected-source-path-v1",
+} satisfies KitCandidateExpectation & Record<string, unknown>);
+
+export const FACTS03_FINAL_IMPLEMENTATION_KIT = Object.freeze({
+  ...FACTS03_LOCAL_CORRECTION_KIT,
+  distributionId: "kit-1.16.4-final-implementation",
+  baseCommit: "002d384821492e1f9450555db4d72eb2c0fba2be",
+  sourceTree: "e6092f1a6fb278a3fe4ddd0186f20aed8e1bd8c5",
+  sourceContentSha256: "98bf8122746592441abca1287d0d1c9876176a76f392e6c57608dfa99b6fb081",
+  archiveIntegrity: "sha512-xCO5AuePnEgk1rqNAucCX7lb119qszqP/Z5+tvtfRxQl61JYBIXgRSODrYBMAcz4S2pLJtNTjpxDQ+NMyjb6iw==",
+  archiveSha256: "690950a198be4fd6ffbfeef491d5c7028d189ea7062aab6b1834ac457b0f355d",
+} satisfies KitCandidateExpectation & Record<string, unknown>);
+
+export const FACTS03_CORRECTED_FINAL_IMPLEMENTATION_KIT = Object.freeze({
+  ...FACTS03_FINAL_IMPLEMENTATION_KIT,
+  distributionId: "kit-1.16.4-corrected-final-implementation",
+  baseCommit: "008a0c574278ba002d97fb697db390865b51bccd",
+  sourceTree: "f787434f66a610bb4eef2c799a277602e903ed7a",
+  sourceContentSha256: "0e74dd0b63d67febad21807af2990c71c20c72109f35ecd14cd205067633edeb",
+  archiveIntegrity: "sha512-6tQYrs6c/1xXIZCJFBs1LeXRIN6qS04HhwY56fFhJ0o2xQ/6Ywg4nKQSe1IPmygWKCucK6nN+q5Nq3IK+ASKBw==",
+  archiveSha256: "9d4bcb0a729b65913ac86463c062edd028b5fd0c04ba9fbfeacefbe4d15a77e4",
+  archiveMemberLedgerSha256: "231a761fb28670a2be196c9c7f031831da71e259c5f573d1cbcb881bb8524602",
+} satisfies KitCandidateExpectation & Record<string, unknown>);
+
+export const FACTS03_C4_FINAL_IMPLEMENTATION_KIT = Object.freeze({
+  ...FACTS03_CORRECTED_FINAL_IMPLEMENTATION_KIT,
+  distributionId: "kit-1.16.4-c4-final-implementation",
+  runtimeProfileId: "kit-facts03-configured-candidates-c4-stream",
+  baseCommit: "22d8ec9638a91215f1c515d85cbe2bf4a7a55c57",
+  sourceTree: "ac9a8863177fae8859f62a1089d6e8e4b629bde9",
+  sourceContentSha256: "997de02d0ad03790cf2c901a524531f97615aa15fc2cc4311a99cb41dd42ba9e",
+  archiveIntegrity: "sha512-9pu5ntYP4IYh2Z2FpJDD9QJqqQh7QGlhSVILvecmVd7trPtJ5XMAejZjgLbmCw11P0ZYzLFpjTUK5AFmcAe5zQ==",
+  archiveSha256: "5a2abd2a2704304086974f9920834e49de3cb72613afb4ca4f1bf9597d1e78af",
+  archiveMemberCount: 60,
+  archiveMemberLedgerSha256: "f87556bb2acced3a2137126c5a510eb928cf54313f0b77d43d60e2d23f96a40d",
+  cliSha256: "3484bef232b32da3bf17ff53ee504c5f8ce0ec6f5503abf799635852243413f0",
+} satisfies KitCandidateExpectation & Record<string, unknown>);
+
+const FACTS03_PROFILES = [
+  FACTS03_PUBLISHED_KIT, FACTS03_PUBLISHED_KIT_1_16_5,
+  FACTS03_LOCAL_CORRECTION_KIT, FACTS03_FINAL_IMPLEMENTATION_KIT,
+  FACTS03_CORRECTED_FINAL_IMPLEMENTATION_KIT, FACTS03_C4_FINAL_IMPLEMENTATION_KIT,
+] as const;
+type Facts03Producer = (typeof FACTS03_PROFILES)[number];
+
+export const FACTS03_SUPPLEMENTS = Object.freeze({
+  packageReferenceProof: { capability: "FACTS03-PACKAGE-REFERENCE/1.0.0", selector: "audit-import-target", flag: "--package-reference-proof" },
+  resourceReferenceProof: { capability: "FACTS03-RESOURCE-REFERENCE/1.0.0", selector: "audit-import-target", flag: "--resource-reference-proof" },
+  destinationDomainProof: { capability: "FACTS03-DESTINATION-DOMAIN/1.0.0", selector: "audit-import-domain", flag: "--destination-domain-proof" },
+  declarationCompletenessProof: { capability: "FACTS03-DECLARATION-COMPLETENESS/1.0.0", selector: "audit-file", flag: "--declaration-completeness-proof" },
+  testModifierChainProof: { capability: "FACTS03-PLAYWRIGHT-BINDING-CHAIN/1.0.0", selector: "audit-file", flag: "--test-modifier-chain-proof" },
+  powerShellReferenceOriginProof: { capability: "FACTS03-POWERSHELL-REFERENCE-ORIGIN/1.0.0", selector: "audit-file", flag: "--powershell-reference-origin-proof" },
+} as const);
+
+const FACTS03_RUNTIME_MEMBERS = [
+  { path: "package.json", size: 3215, digest: "a1c32c055467da820836ded968aa6f3cef927f2e0b42a91fd1303c009c79444b" },
+  { path: "dist/assets/tree-sitter-rust-orchard.wasm", size: 2014566, digest: "d98c6aa1db69cfd204bf07dfefb2451b987160cbb2db95ddac8ac04b5f1eb1d0" },
+] as const;
+
+const PUBLISHED_RUNTIME: QualifiedKitRuntime = {
+  runtimeProfileId: FACTS03_PUBLISHED_KIT.runtimeProfileId,
+  executable: { path: "dist/cli.js", size: 2159839, digest: FACTS03_PUBLISHED_KIT.cliSha256 },
+  runtimeMembers: FACTS03_RUNTIME_MEMBERS,
+  dependencies: [
+    { name: "commander", version: "^12.1.0" },
+    { name: "smol-toml", version: "1.9.1" },
+    { name: "typescript", version: "^5.9.3" },
+    { name: "web-tree-sitter", version: "0.25.10" },
+  ],
+  artifactSchemaVersion: "1.2.0",
+  extractorRevision: "source-audit-v1.9.0",
+  supplementSchemaVersion: "1.0.0",
+  pathIdentityProfile: "selected-source-path-v1",
+  capabilities: Object.values(FACTS03_SUPPLEMENTS).map(supplement => supplement.capability),
+  destinationProfile: "js-ts-finite-destination-domain-v1",
+  destinationValidation: "published-predecessor",
+};
+
+const CORRECTED_RUNTIME: QualifiedKitRuntime = {
+  ...PUBLISHED_RUNTIME,
+  runtimeProfileId: FACTS03_LOCAL_CORRECTION_KIT.runtimeProfileId,
+  executable: { path: "dist/cli.js", size: 2160876, digest: FACTS03_LOCAL_CORRECTION_KIT.cliSha256 },
+  // Exact member ledgers for the four executable dependencies in the original
+  // qualification lock. The optional @types peer contributes no runtime code.
+  dependencies: [
+    { name: "commander", version: "12.1.0", ledgerSha256: "2157d12ad1523ae40e3c534ef9f95a99ee0d37daf495dd8645be5b25d7b69ebc" },
+    { name: "smol-toml", version: "1.9.1", ledgerSha256: "faa9327450022537c0b873b1c66cdc8e9a1ada8c1c7290e7c4ae37f06f1100b2" },
+    { name: "typescript", version: "5.9.3", ledgerSha256: "ebd8ea8e2b45eac10ea967a073fd1e9dbb2d61f2fdd50959f80ec418a4064e9d" },
+    { name: "web-tree-sitter", version: "0.25.10", ledgerSha256: "4a9d6fa4bc7e2b1efbf9064f20033c7eb5b8d93cfa75c979f1eba2c3a01aa152" },
+  ],
+  destinationValidation: "configured-candidates",
+};
+
+const C4_RUNTIME: QualifiedKitRuntime = {
+  ...CORRECTED_RUNTIME,
+  runtimeProfileId: FACTS03_C4_FINAL_IMPLEMENTATION_KIT.runtimeProfileId,
+  executable: { path: "dist/cli.js", size: 2161199, digest: FACTS03_C4_FINAL_IMPLEMENTATION_KIT.cliSha256 },
+};
+
+const PUBLISHED_RUNTIME_1_16_5: QualifiedKitRuntime = {
+  ...CORRECTED_RUNTIME,
+  runtimeProfileId: FACTS03_PUBLISHED_KIT_1_16_5.runtimeProfileId,
+  executable: { path: "dist/cli.js", size: 2161199, digest: FACTS03_PUBLISHED_KIT_1_16_5.cliSha256 },
+  runtimeMembers: [
+    { path: "package.json", size: 3215, digest: "3b77a56acbc712a3abb16b0321cd55e260d8945628ac33ba0560a5b2fa0b8735" },
+    FACTS03_RUNTIME_MEMBERS[1],
+  ],
+};
+
+const FACTS03_CATALOG = createKitProducerCatalog(FACTS03_PROFILES.map(profile => ({
+  distributionId: profile.distributionId,
+  distributionKind: "releaseTag" in profile ? "PUBLISHED" : "QUALIFIED_LOCAL",
+  packageName: profile.packageName, packageVersion: profile.packageVersion,
+  archiveSha256: profile.archiveSha256, archiveIntegrity: profile.archiveIntegrity,
+  sourceAssociation: "releaseTag" in profile
+    ? { releaseTag: profile.releaseTag, sourceSha: profile.sourceSha, sourceTree: profile.sourceTree }
+    : { baseCommit: profile.baseCommit, sourceContentSha256: profile.sourceContentSha256,
+      ...("sourceTree" in profile ? { sourceTree: profile.sourceTree } : {}) },
+  packageMemberManifest: { archiveMemberCount: "archiveMemberCount" in profile ? profile.archiveMemberCount : 60 },
+  runtimeProfileId: profile.runtimeProfileId,
+})), [PUBLISHED_RUNTIME, PUBLISHED_RUNTIME_1_16_5, CORRECTED_RUNTIME, C4_RUNTIME]);
+
+const facts03Admissions = new WeakMap<InstalledKitPackage, AdmittedKitProducer>();
+const facts03EvidenceAdmissions = new WeakMap<KitSourceEvidence, AdmittedKitProducer>();
+
+type Facts03Member = keyof typeof FACTS03_SUPPLEMENTS;
+
+export type Facts03SupplementSelection =
+  | { member: "packageReferenceProof" | "resourceReferenceProof" | "destinationDomainProof"; factId: string }
+  | { member: Exclude<Facts03Member, "packageReferenceProof" | "resourceReferenceProof" | "destinationDomainProof">; path: string };
+
+export type Facts03SupplementRequest = {
+  readonly producer: Facts03Producer;
+  readonly snapshotId: string;
+  readonly selectionFingerprint: string;
+} & (
+  | { selector: "audit-import-target"; member: "packageReferenceProof" | "resourceReferenceProof"; factId: string }
+  | { selector: "audit-import-domain"; member: "destinationDomainProof"; factId: string }
+  | { selector: "audit-file"; member: "declarationCompletenessProof" | "testModifierChainProof" | "powerShellReferenceOriginProof"; path: string; page: 0 }
+);
+
+export type Facts03Acquisition =
+  | { status: "DELIVERED"; request: Facts03SupplementRequest; ordinary: unknown; rawSupplement: unknown }
+  | { status: "UNAVAILABLE"; reason: "unsupported-producer"; selection: Facts03SupplementSelection }
+  | { status: "UNAVAILABLE"; reason: "unsupported-response" | "missing-standalone-member"; request: Facts03SupplementRequest; ordinary: unknown };
+
+const QUALIFIED_MODERN_KITS = [QUALIFIED_PUBLISHED_KIT_1_16_0, QUALIFIED_PUBLISHED_KIT_1_16_1] as const;
+const QUALIFIED_MODERN_CLI_DIGESTS: readonly string[] = QUALIFIED_MODERN_KITS.map(profile => profile.cliSha256);
 
 const QUALIFIED_FACTS02_A5_R1_KIT = Object.freeze({
   packageName: KIT_PACKAGE_NAME,
@@ -313,6 +522,22 @@ const QUALIFIED_FACTS02_EXTERNAL_REFERENCE_KIT = Object.freeze({
   } as const,
 } satisfies KitCandidateExpectation & Record<string, unknown>);
 
+const FACTS02_CUSTODY = Object.freeze({
+  contractId: "FACTS02-CONSUMER-CUSTODY/1.0.0",
+  relativeCampaign: ".my-dev-kit-workflow/tmp/f03/h3/f02-final-reference",
+  archiveName: "dailephd-my-dev-kit-1.16.0.tgz",
+  record: "consumer-custody.json",
+  archiveMembers: "a586af1f03b12b4b3ac990eeaeded48b7a3e02c344000a7d1b45c8de1582f0b5",
+  dependencyMembers: "796a448bce82a38aad6499098c6ec93dec4462a1212caa60e118969b59a994d4",
+  manifest: "40e4edcbf43c72ce95c10faa4a8373b3783791a7f98bd2588f5f0d8565d02ab6",
+  lock: "47a197b8b60f1fb6366139594d6e660f5adb757414f0927066cd1520908fb14f",
+  negativeArchive: "ad75286a06fccd36a40da18c8996c92e83f03a34698897e9b8a60a402ba4eade",
+});
+const FACTS02_DEPENDENCIES = [
+  ["commander", "12.1.0", 14], ["smol-toml", "1.9.1", 19],
+  ["typescript", "5.9.3", 132], ["web-tree-sitter", "0.25.10", 66],
+] as const;
+
 const QUALIFIED_FACTS02_KITS = [
   QUALIFIED_FACTS02_A5_R1_KIT, QUALIFIED_FACTS02_A6_KIT, QUALIFIED_FACTS02_A6_R1_KIT,
   QUALIFIED_FACTS02_STEP5_R1_KIT, QUALIFIED_FACTS02_NODENEXT_KIT, QUALIFIED_FACTS02_EXTERNAL_REFERENCE_KIT,
@@ -326,14 +551,17 @@ export function resolveQualifiedKitArchive(
   qualifiedArchivePath: string,
   installedPackageRoot: string,
 ): KitSourceProviderDependencies {
-  const digest = sha256Hex(readBoundedFile(qualifiedArchivePath, 2 * 1024 * 1024, "package-identity", "Qualified Kit archive"));
+  const archive = readBoundedFile(qualifiedArchivePath, 2 * 1024 * 1024, "package-identity", "Qualified Kit archive");
+  const digest = sha256Hex(archive);
   const facts02 = QUALIFIED_FACTS02_KITS.find(profile => profile.archiveSha256 === digest);
-  const expectation = facts02 ?? QUALIFIED_BATCH_ARCHIVES.find(profile => profile.archiveSha256 === digest) ??
+  const distribution = FACTS03_CATALOG.byArchive(digest);
+  const facts03 = distribution && FACTS03_PROFILES.find(profile => profile.distributionId === distribution.distributionId);
+  const expectation = facts03 ?? facts02 ?? QUALIFIED_BATCH_ARCHIVES.find(profile => profile.archiveSha256 === digest) ??
     (QUALIFIED_R3_ARCHIVES.some(profile => profile.archiveSha256 === digest) ? QUALIFIED_B3_P1_KIT : undefined);
   if (!expectation) fail("package-identity", "Kit archive SHA-256 does not match a qualified local archive.");
-  const installed = resolveInstalledKitPackage({ installedPackageRoot, expectation });
-  if (facts02) authenticateFacts02Package(qualifiedArchivePath, installed, facts02);
-  return { expectation, qualifiedArchivePath, installedPackageRoot };
+  const installed = resolveInstalledKitPackage({ installedPackageRoot, expectation, qualifiedArchivePath });
+  const facts02Admission = facts02 && admitFacts02Package(qualifiedArchivePath, installed, facts02, installedPackageRoot);
+  return { expectation, qualifiedArchivePath, installedPackageRoot, ...(facts02Admission && { facts02Admission }) };
 }
 
 // Historical SW-123 P6-R2 archive.
@@ -358,8 +586,9 @@ export const QUALIFIED_SW123_P6_R7_KIT = {
 const SW123_EXACT_KIT_PROFILES = [QUALIFIED_SW123_P6_R2_KIT, QUALIFIED_SW123_P6_R7_KIT] as const;
 
 function isProofProfile(expectation: KitCandidateExpectation): boolean {
-  return QUALIFIED_FACTS02_KITS.some(profile => matchesExactKitExpectation(expectation, profile)) ||
-    QUALIFIED_PUBLISHED_KITS.some(profile => matchesExactKitExpectation(expectation, profile)) ||
+  return FACTS03_PROFILES.some(profile => expectation === profile) ||
+    QUALIFIED_FACTS02_KITS.some(profile => matchesExactKitExpectation(expectation, profile)) ||
+    QUALIFIED_MODERN_KITS.some(profile => matchesExactKitExpectation(expectation, profile)) ||
     matchesExactKitExpectation(expectation, QUALIFIED_B3_P1_KIT) || QUALIFIED_BATCH_ARCHIVES.some(profile => matchesExactKitExpectation(expectation, profile));
 }
 
@@ -381,7 +610,11 @@ export type KitCommandRunner = (options: RunMeasuredCommandOptions) => Promise<M
 
 // Internal test/consumer seam. Not a public CLI option.
 export type KitSourceProviderDependencies = {
+  // Explicit development qualification lane. These premises are bound to the
+  // pinned published profile; no installed package gitHead is consulted.
+  facts03Qualification?: { sourceSha: string; sourceTree: string };
   qualifiedArchivePath?: string;
+  facts02Admission?: Facts02Admission;
   // Programmatic installed-package root injection (still identity- and
   // containment-checked exactly like a resolved package).
   installedPackageRoot?: string;
@@ -517,13 +750,176 @@ function authenticateFacts02Package(archivePath: string, installed: InstalledKit
   }
 }
 
-export function resolveInstalledKitPackage(
-  options: { installedPackageRoot?: string; expectation?: KitCandidateExpectation } = {}
-): InstalledKitPackage {
+function readRetainedFacts02File(filename: string, expected: string, limit = 64 * 1024) {
+  const bytes = readMember(filename, limit);
+  if (sha256Hex(bytes) !== expected) fail("package-identity", `FACTS02 retained identity differs for ${path.basename(filename)}.`);
+  return bytes;
+}
+
+// Observation used during the bounded import and recomputed for every custody admission.
+// The pinned receipt supplies historical provenance. Its absolute paths are never used for execution here.
+export function observeFacts02RetainedRuntime(archivePath: string, installedPackageRoot: string) {
+  const profile = QUALIFIED_FACTS02_EXTERNAL_REFERENCE_KIT;
+  const installed = resolveInstalledKitPackage({ installedPackageRoot, expectation: profile });
+  const campaign = path.dirname(path.dirname(archivePath));
+  const validation = path.join(campaign, "validation");
+  const consumer = path.join(campaign, "consumer");
+  const dependencyParent = path.join(consumer, "node_modules");
+  if (path.relative(path.join(dependencyParent, KIT_PACKAGE_NAME), installed.packageRoot) !== "" ||
+      path.relative(installedPackageRoot, installed.packageRoot) !== "") {
+    fail("package-identity", "FACTS02 installed root differs from its physical consumer layout.");
+  }
+  const bytes = readRetainedFacts02File(archivePath, profile.archiveSha256, 2 * 1024 * 1024);
+  const receipt = JSON.parse(readRetainedFacts02File(path.join(validation, "qualification.json"), profile.receiptSha256).toString("utf8"));
+  const integrity = "sha512-" + createHash("sha512").update(bytes).digest("base64");
+  if (integrity !== profile.archiveIntegrity || receipt.archiveIntegrity !== integrity ||
+      receipt.archiveSha256 !== profile.archiveSha256 || receipt.installedCliSha256 !== installed.cliSha256 ||
+      receipt.sourceCommit !== profile.sourceSha || receipt.sourceTree !== profile.sourceTree ||
+      receipt.extractorRevision !== profile.extractorRevision ||
+      receipt.archiveMemberLedgerSha256 !== FACTS02_CUSTODY.archiveMembers ||
+      receipt.dependencyMemberLedgerSha256 !== FACTS02_CUSTODY.dependencyMembers ||
+      receipt.consumerManifestSha256 !== FACTS02_CUSTODY.manifest || receipt.consumerLockSha256 !== FACTS02_CUSTODY.lock) {
+    fail("package-identity", "FACTS02 retained receipt, archive and ledgers do not identify the same producer.");
+  }
+  const { members } = JSON.parse(readRetainedFacts02File(path.join(validation, "archive-members.json"), FACTS02_CUSTODY.archiveMembers).toString("utf8")) as {
+    members: { path: string; size: number; sha256: string }[];
+  };
+  const dependencyLedger = JSON.parse(readRetainedFacts02File(path.join(validation, "dependency-members.json"), FACTS02_CUSTODY.dependencyMembers).toString("utf8"));
+  readRetainedFacts02File(path.join(consumer, "package.json"), FACTS02_CUSTODY.manifest);
+  const lock = JSON.parse(readRetainedFacts02File(path.join(consumer, "package-lock.json"), FACTS02_CUSTODY.lock).toString("utf8"));
+  const dependencies = FACTS02_DEPENDENCIES.map(([name, version, count]) => {
+    const { identity, files, installedRoot } = dependencyLedger[name];
+    const locked = lock.packages["node_modules/" + name];
+    if (Object.keys(files).length !== count || !isDeepStrictEqual(identity, receipt.runtimeDependencyIdentity[name]) ||
+        identity.version !== version || identity.installedPackageJsonSha256 !== files["package.json"] ||
+        identity.integrity !== locked.integrity || identity.resolved !== locked.resolved || locked.version !== version ||
+        path.relative(path.join(receipt.installedPackageRoot, "../../", name), installedRoot) !== "") {
+      fail("package-identity", `FACTS02 retained dependency association differs for ${name}.`);
+    }
+    return { name, version, files };
+  });
+  const runtime = authenticateRetainedKitRuntime(bytes, installed,
+    members.map(({ path, size, sha256 }) => ({ path, size, digest: sha256 })), dependencyParent, dependencies);
+  const nodeMajor = Number(process.versions.node.split(".")[0]);
+  if (nodeMajor < 24) fail("package-identity", "FACTS02 custody requires Lab's Node >=24 runtime.");
+  return {
+    contractId: FACTS02_CUSTODY.contractId,
+    authentication: "UNSIGNED_LOCAL_OBSERVATION_NOT_AUTHORSHIP_ATTESTATION",
+    scope: "CURRENT_FACTS02_COMPATIBILITY", owner: "my-dev-kit-lab", retentionTier: 2,
+    original: {
+      profile: "QUALIFIED_FACTS02_EXTERNAL_REFERENCE_KIT",
+      sourceCommit: profile.sourceSha, sourceTree: profile.sourceTree,
+      receiptSha256: profile.receiptSha256, archiveSha256: profile.archiveSha256, archiveIntegrity: integrity,
+      archiveMemberLedgerSha256: FACTS02_CUSTODY.archiveMembers, dependencyMemberLedgerSha256: FACTS02_CUSTODY.dependencyMembers,
+      manifestSha256: FACTS02_CUSTODY.manifest, lockSha256: FACTS02_CUSTODY.lock,
+    },
+    consumer: { archivePath, ...installed, ...runtime },
+    prerequisites: { nodeRange: ">=24", platform: process.platform, arch: process.arch, dependencyResolution: "node-import-and-require" },
+  };
+}
+
+type Facts02Admission = Readonly<{
+  mode: "ORIGINAL_RECEIPT_BOUND";
+  historicalReceiptSha256: string;
+} | {
+  mode: "QUALIFIED_CONSUMER_COPY";
+  historicalReceiptSha256: string;
+  qualificationPath: string;
+  qualificationSha256: string;
+  qualification: ReturnType<typeof observeFacts02RetainedRuntime>;
+}>;
+
+function admitFacts02Package(archivePath: string, installed: InstalledKitPackage, profile: QualifiedFacts02Kit,
+    requestedRoot: string): Facts02Admission {
+  const archive = path.resolve(archivePath), campaign = path.dirname(path.dirname(archive));
+  const authority = path.resolve(campaign, "../../../../..");
+  const designated = path.join(authority, FACTS02_CUSTODY.relativeCampaign, "pack", FACTS02_CUSTODY.archiveName);
+  const qualificationPath = path.join(campaign, "validation", FACTS02_CUSTODY.record);
+  if (profile !== QUALIFIED_FACTS02_EXTERNAL_REFERENCE_KIT || path.relative(designated, archive) !== "") {
+    authenticateFacts02Package(archivePath, installed, profile);
+    return { mode: "ORIGINAL_RECEIPT_BOUND", historicalReceiptSha256: profile.receiptSha256 };
+  }
+  try {
+    if (path.relative(requestedRoot, installed.packageRoot) !== "" ||
+        path.relative(authority, fs.realpathSync.native(authority)) !== "" ||
+        !fs.lstatSync(path.join(authority, ".git")).isDirectory() ||
+        JSON.parse(readMember(path.join(authority, "package.json"), 64 * 1024).toString("utf8")).name !== "@dailephd/my-dev-kit-lab") {
+      fail("package-identity", "FACTS02 consumer custody requires the designated Lab campaign layout.");
+    }
+    const record = readMember(qualificationPath, 256 * 1024);
+    const qualification = observeFacts02RetainedRuntime(archive, installed.packageRoot);
+    if (!record.equals(Buffer.from(JSON.stringify(qualification, null, 2) + "\n"))) {
+      fail("package-identity", "FACTS02 consumer custody record differs from independently authenticated execution bytes.");
+    }
+    return { mode: "QUALIFIED_CONSUMER_COPY", historicalReceiptSha256: profile.receiptSha256,
+      qualificationPath, qualificationSha256: sha256Hex(record), qualification };
+  } catch (error) {
+    if (error instanceof KitSourceEvidenceAcquisitionError) throw error;
+    fail("package-identity", error instanceof Error ? error.message : String(error));
+  }
+}
+
+export function authenticateFacts02CurrentResources(authority: string, archive: string, installed: string) {
+  const expected = path.join(authority, FACTS02_CUSTODY.relativeCampaign, "pack", FACTS02_CUSTODY.archiveName);
+  if (path.relative(expected, archive) !== "") fail("package-identity", "Current public FACTS02 requires the designated Lab consumer archive.");
+  const { facts02Admission } = resolveQualifiedKitArchive(archive, installed);
+  if (facts02Admission?.mode !== "QUALIFIED_CONSUMER_COPY") {
+    fail("package-identity", "Current public FACTS02 requires qualified consumer-copy admission.");
+  }
+  const negativeArchive = path.resolve(path.dirname(archive), "../../f02-a5/pack", path.basename(archive));
+  readRetainedFacts02File(negativeArchive, FACTS02_CUSTODY.negativeArchive, 2 * 1024 * 1024);
+  return { admissionMode: facts02Admission.mode, ...facts02Admission.qualification.original,
+    archive, installed: facts02Admission.qualification.consumer.packageRoot,
+    qualificationPath: facts02Admission.qualificationPath, qualificationSha256: facts02Admission.qualificationSha256,
+    negativeArchive, negativeArchiveSha256: FACTS02_CUSTODY.negativeArchive };
+}
+
+export function resolveInstalledKitPackage(options: {
+  installedPackageRoot?: string;
+  expectation?: KitCandidateExpectation;
+  qualifiedArchivePath?: string;
+} = {}): InstalledKitPackage {
   const expectation = options.expectation ?? QUALIFIED_CURRENT_PUBLISHED_KIT;
+  const archive = options.qualifiedArchivePath && readBoundedFile(options.qualifiedArchivePath, 2 * 1024 * 1024,
+    "package-identity", "Qualified Kit archive");
+  const distribution = archive && FACTS03_CATALOG.byArchive(sha256Hex(archive));
+  const facts03 = distribution
+    ? FACTS03_PROFILES.find(profile => profile.distributionId === distribution.distributionId)
+    : FACTS03_PROFILES.find(profile => "releaseTag" in profile && expectation === profile);
+  if (!facts03) return resolveKitInstallation(options.installedPackageRoot, expectation);
+  if (archive && (!distribution || !options.installedPackageRoot))
+    fail("package-identity", "FACTS03 requires its exact approved archive and paired package root.");
+  if (expectation.extractorRevision !== facts03.extractorRevision)
+    fail("extractor-mismatch", "FACTS03 requires its exact qualified extractor revision.");
+  if (!matchesExactKitExpectation(expectation, facts03) ||
+      !("distributionId" in expectation) || expectation.distributionId !== facts03.distributionId ||
+      !("archiveSha256" in expectation) || expectation.archiveSha256 !== facts03.archiveSha256)
+    fail("package-identity", "FACTS03 requires its exact distribution expectation.");
+  let admission: AdmittedKitProducer;
+  try {
+    admission = FACTS03_CATALOG.admit(facts03.distributionId,
+      () => resolveKitInstallation(options.installedPackageRoot, facts03, true), archive || undefined);
+    if (archive && "archiveMemberLedgerSha256" in facts03) {
+      const rows = admission.installedMembers.map(member => [member.path, member.size, member.digest] as const)
+        .sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
+      if (sha256Hex(Buffer.from(JSON.stringify(rows))) !== facts03.archiveMemberLedgerSha256) {
+        fail("package-identity", "FACTS03 member ledger differs from the corrected distribution.");
+      }
+    }
+  } catch (error) {
+    if (error instanceof KitSourceEvidenceAcquisitionError) throw error;
+    fail("package-identity", error instanceof Error ? error.message : String(error));
+  }
+  facts03Admissions.set(admission.installation, admission);
+  return admission.installation;
+}
+
+function resolveKitInstallation(
+  installedPackageRoot: string | undefined, expectation: KitCandidateExpectation, admittingFacts03 = false,
+): InstalledKitPackage {
   let packageJsonPath: string;
-  if (options.installedPackageRoot !== undefined) {
-    packageJsonPath = path.join(path.resolve(options.installedPackageRoot), "package.json");
+  if (installedPackageRoot !== undefined) {
+    packageJsonPath = path.join(path.resolve(installedPackageRoot), "package.json");
   } else {
     try {
       // Node module resolution from Lab's own installation. No PATH, no npx.
@@ -603,7 +999,14 @@ export function resolveInstalledKitPackage(
   if (managed && !matchesExactKitExpectation(expectation, managed)) {
     fail("package-identity", "Managed Kit requires its exact package, CLI, extractor and selection-schema profile.");
   }
-  const published = QUALIFIED_PUBLISHED_KITS.find(profile => profile.cliSha256 === cliSha256);
+  const published = [QUALIFIED_PUBLISHED_KIT_1_16_0, QUALIFIED_PUBLISHED_KIT_1_16_1].find(profile => profile.cliSha256 === cliSha256);
+  if (!admittingFacts03 && FACTS03_PROFILES.some(profile => profile.cliSha256 === cliSha256)) {
+    if (expectation.extractorRevision !== PUBLISHED_RUNTIME.extractorRevision)
+      fail("extractor-mismatch", "FACTS03 requires its exact qualified extractor revision.");
+    if (expectation.artifactSchemaVersion !== PUBLISHED_RUNTIME.artifactSchemaVersion)
+      fail("schema-mismatch", "FACTS03 requires its exact qualified selection schema.");
+    fail("package-identity", "FACTS03 runtime requires exact distribution admission.");
+  }
   if (published) {
     if (expectation.extractorRevision !== published.extractorRevision)
       fail("extractor-mismatch", "Published Kit requires its exact qualified extractor revision.");
@@ -613,7 +1016,7 @@ export function resolveInstalledKitPackage(
       fail("package-identity", "Published Kit requires its exact qualified producer profile.");
   }
   const proofProfile = cliSha256 === QUALIFIED_B3_P1_KIT.cliSha256;
-  if (expectation.artifactSchemaVersion === "1.2.0" && !proofProfile && !managed && !published) {
+  if (expectation.artifactSchemaVersion === "1.2.0" && !proofProfile && !managed && !published && !admittingFacts03) {
     fail("package-identity", "Source-audit schema 1.2.0 requires the exact qualified B3-P1 CLI.");
   }
   if (proofProfile && (expectation.extractorRevision !== QUALIFIED_B3_P1_KIT.extractorRevision ||
@@ -633,13 +1036,14 @@ export function resolveInstalledKitPackage(
   if (!cliBytes.includes(Buffer.from(expectation.extractorRevision, "utf8"))) {
     fail("extractor-mismatch", `installed Kit CLI does not carry extractor revision ${expectation.extractorRevision}.`);
   }
-  return {
+  const installed = {
     packageRoot,
     cliPath,
     packageName: expectation.packageName,
     packageVersion: expectation.packageVersion,
     cliSha256,
   };
+  return installed;
 }
 
 // ---------------------------------------------------------------------------
@@ -665,6 +1069,8 @@ type KitCommandContext = {
   expressionReference?: true;
 };
 
+const facts02CustodyLaunches = new WeakMap<InstalledKitPackage, () => void>();
+
 function classifyStderrCode(stderr: string): KitEvidenceFailureCategory | undefined {
   const code = /^([A-Z][A-Z0-9_]{3,})\b:?/m.exec(stderr.trim())?.[1];
   switch (code) {
@@ -684,6 +1090,8 @@ function classifyStderrCode(stderr: string): KitEvidenceFailureCategory | undefi
 
 async function executeKitCommand(ctx: KitCommandContext, kind: KitCommandKind, kitArgs: string[], stdoutMaxBytes: number,
   fallback?: KitBatchFallback, interaction?: MeasuredCommandInteraction, signal = ctx.guard?.signal): Promise<MeasuredCommandResult> {
+  const reauthenticate = facts02CustodyLaunches.get(ctx.pkg);
+  reauthenticate?.();
   const commandId = `kit-${String(ctx.sequence.next++).padStart(6, "0")}-${kind}`;
   const attempt = ctx.guard?.attempt(commandId, kind, event => {
     const receiptEvent = fallback ? { ...event, fallback } : event;
@@ -702,6 +1110,7 @@ async function executeKitCommand(ctx: KitCommandContext, kind: KitCommandKind, k
     stderrMaxBytes: KIT_STDERR_MAX_BYTES,
     terminateProcessTree: true,
     interaction,
+    ...(reauthenticate && { env: custodyNodeEnvironment(), inheritParentEnv: false }),
     ...(attempt && { signal, beforeSpawn: attempt.beforeSpawn, onSpawn: attempt.started }),
   };
   const receipt = ctx.receipt;
@@ -725,8 +1134,9 @@ async function executeKitCommand(ctx: KitCommandContext, kind: KitCommandKind, k
         outputLimit: result.outputLimit, processTreeCleanup: result.processTreeCleanup, error: result.error,
       });
     };
-    receipt?.write(commandId + "-initial", { ...options, signal: undefined, interaction: interaction ? "framed" : undefined, args, telemetryArgs: undefined,
-      exactArgv: secretIndex < 0, environment: { mode: "inherited", omitted: true, nodeOptionsPresent: process.env.NODE_OPTIONS !== undefined }, launcher: "node:child_process.spawn" });
+    receipt?.write(commandId + "-initial", { ...options, env: undefined, signal: undefined, interaction: interaction ? "framed" : undefined, args, telemetryArgs: undefined,
+      exactArgv: secretIndex < 0, environment: { mode: reauthenticate ? "consumer-custody" : "inherited",
+        omitted: true, nodeOptionsPresent: !reauthenticate && process.env.NODE_OPTIONS !== undefined }, launcher: "node:child_process.spawn" });
   }
   let result: MeasuredCommandResult;
   try { result = await ctx.runCommand(options); } catch (error) {
@@ -784,7 +1194,8 @@ async function executeKitJson(ctx: KitCommandContext, kind: KitCommandKind, kitA
 }
 
 function runKitQuery(ctx: KitCommandContext, indexDir: string, item: KitBatchSelector,
-  stdoutMaxBytes = KIT_STDOUT_MAX_BYTES): Promise<unknown> {
+  stdoutMaxBytes = KIT_STDOUT_MAX_BYTES,
+  supplement?: { member: Facts03Member; standaloneOnly: boolean; onStandalone: () => void }): Promise<unknown> {
   let family: KitBatchFamily = "lookup";
   let kind: KitQueryKind;
   let args: string[];
@@ -812,6 +1223,10 @@ function runKitQuery(ctx: KitCommandContext, indexDir: string, item: KitBatchSel
       family = "source"; kind = "byte-occurrence"; args = ["--file", item.path, "--contains-bytes-hex", item.needleHex];
       break;
   }
+  if (supplement) {
+    args.push(FACTS03_SUPPLEMENTS[supplement.member].flag);
+    item = { ...item, [supplement.member]: true } as KitBatchSelector;
+  }
   if (ctx.guard && ctx.receipt) {
     const logical = ctx.sequence.logical ?? ctx.sequence.next;
     ctx.sequence.logical = logical + 1;
@@ -820,15 +1235,18 @@ function runKitQuery(ctx: KitCommandContext, indexDir: string, item: KitBatchSel
       : undefined;
     ctx.receipt.write("kit-logical-" + String(logical), { kind, family }, request);
   }
-  const standalone = (fallback?: KitBatchFallback) => executeKitJson(ctx, kind,
-    [family, "--index", indexDir, ...args, "--json"], stdoutMaxBytes, false, fallback);
+  const standalone = (fallback?: KitBatchFallback) => {
+    supplement?.onStandalone();
+    return executeKitJson(ctx, kind, [family, "--index", indexDir, ...args, "--json"], stdoutMaxBytes, false, fallback);
+  };
+  if (supplement?.standaloneOnly) return standalone();
   if (ctx.stream && stdoutMaxBytes <= KIT_STDOUT_MAX_BYTES) return ctx.stream.query(family, item);
   return ctx.query && stdoutMaxBytes <= KIT_STDOUT_MAX_BYTES ? ctx.query(family, item, standalone) : standalone();
 }
 
 function configureKitBatch(ctx: KitCommandContext, deps: KitSourceProviderDependencies,
   identity: { snapshotId: string; selectionFingerprint: string }, indexDir: string): void {
-  if (![QUALIFIED_B5_P1_R6_KIT.cliSha256, QUALIFIED_B5_P1_R7A_KIT.cliSha256, ...QUALIFIED_PUBLISHED_CLI_DIGESTS, ...QUALIFIED_FACTS02_CLI_DIGESTS].includes(ctx.pkg.cliSha256) || deps.disableBatch || !ctx.guard) return;
+  if ((!facts03Admissions.has(ctx.pkg) && ![QUALIFIED_B5_P1_R6_KIT.cliSha256, QUALIFIED_B5_P1_R7A_KIT.cliSha256, ...QUALIFIED_MODERN_CLI_DIGESTS, ...QUALIFIED_FACTS02_CLI_DIGESTS].includes(ctx.pkg.cliSha256)) || deps.disableBatch || !ctx.guard) return;
   const batchInput = fs.mkdtempSync(path.join(ctx.workDir, "kb-"));
   let next = 0;
   ctx.query = createKitBatchTransport({
@@ -860,7 +1278,7 @@ type KitStreamState = { current?: KitStreamTransport };
 
 function configureKitTransport(ctx: KitCommandContext, deps: KitSourceProviderDependencies,
   identity: { snapshotId: string; selectionFingerprint: string }, indexDir: string, state?: KitStreamState): void {
-  if (!state || !ctx.guard || deps.disableStream || ![QUALIFIED_B5_P1_R7A_KIT.cliSha256, ...QUALIFIED_PUBLISHED_CLI_DIGESTS, ...QUALIFIED_FACTS02_CLI_DIGESTS].includes(ctx.pkg.cliSha256)) {
+  if (!state || !ctx.guard || deps.disableStream || (!facts03Admissions.has(ctx.pkg) && ![QUALIFIED_B5_P1_R7A_KIT.cliSha256, ...QUALIFIED_MODERN_CLI_DIGESTS, ...QUALIFIED_FACTS02_CLI_DIGESTS].includes(ctx.pkg.cliSha256))) {
     configureKitBatch(ctx, deps, identity, indexDir);
     return;
   }
@@ -901,6 +1319,19 @@ function normalizeRootForCompare(value: string): string {
   return process.platform === "win32" ? resolved.toLowerCase() : resolved;
 }
 
+// The retained early private candidates support scoped file/capability evidence.
+// Keep these identities separate from the profiles that negotiate newer proofs.
+const LEGACY_PREDICATE_KIT_PROFILES: readonly KitCandidateExpectation[] = [
+  { packageName: KIT_PACKAGE_NAME, packageVersion: "1.14.0", artifactSchemaVersion: "1.0.0",
+    extractorRevision: "source-audit-v1.2.0", cliSha256: "df2113290dd0cc64e0505f27a2fbc48678bc54752f7f5953cf48a6bd88e39259" },
+  { packageName: KIT_PACKAGE_NAME, packageVersion: "1.14.0", artifactSchemaVersion: "1.0.0",
+    extractorRevision: "source-audit-v1.2.0", cliSha256: "c024614168a747764811926a403fb7e75d32c8b7be77d7a7cba16344d8848c1e" },
+  { packageName: KIT_PACKAGE_NAME, packageVersion: "1.14.0", artifactSchemaVersion: "1.0.0",
+    extractorRevision: "source-audit-v1.3.0", cliSha256: "e10d0ec4274681743623a8aabee41d6a68cdb1caf86b14a16a4dafd802808635" },
+  { packageName: KIT_PACKAGE_NAME, packageVersion: "1.14.0", artifactSchemaVersion: "1.0.0",
+    extractorRevision: "source-audit-v1.4.0", cliSha256: "9c4b4aa51e17d2a3a973cbc320fa45659bea79d831c046226e3adf4eb7717004" },
+];
+
 export async function acquireKitSourceEvidence(
   request: KitEvidenceRequest,
   pkg: InstalledKitPackage,
@@ -909,10 +1340,18 @@ export async function acquireKitSourceEvidence(
   workDir: string,
   streamState?: KitStreamState,
 ): Promise<KitSourceEvidence> {
+  const admission = facts03Admissions.get(pkg);
+  if (!admission && FACTS03_PROFILES.some(profile => profile.cliSha256 === pkg.cliSha256))
+    fail("package-identity", "FACTS03 acquisition requires an admitted installation.");
+  if (admission && (!("distributionId" in expectation) || expectation.distributionId !== admission.distribution.distributionId ||
+      !("archiveSha256" in expectation) || expectation.archiveSha256 !== admission.distribution.archiveSha256))
+    fail("package-identity", "FACTS03 acquisition expectation differs from the admitted distribution.");
   const proofProfile = pkg.cliSha256 === expectation.cliSha256 && isProofProfile(expectation);
   const modifierProfile = playwrightModifierProfile(pkg, expectation, deps);
   const qualifiedTestModifierProof = modifierProfile !== undefined;
-  if (request.predicateRequirements && !proofProfile && (!expectation.cliSha256 || expectation.artifactSchemaVersion !== "1.1.0" ||
+  const legacyPredicateProfile = pkg.cliSha256 === expectation.cliSha256 &&
+    LEGACY_PREDICATE_KIT_PROFILES.some(profile => matchesExactKitExpectation(expectation, profile));
+  if (request.predicateRequirements && !proofProfile && !legacyPredicateProfile && (!expectation.cliSha256 || expectation.artifactSchemaVersion !== "1.1.0" ||
       (!["source-audit-v1.5.0", "source-audit-v1.5.1"].includes(expectation.extractorRevision) &&
         !SW123_EXACT_KIT_PROFILES.some(profile => matchesExactKitExpectation(expectation, profile))))) {
     fail("invalid-request", "Predicate evidence requires an exact CLI digest and an explicitly qualified source-audit contract.");
@@ -1112,6 +1551,7 @@ export async function acquireKitSourceEvidence(
       origin.testModifierProof = proof;
     }
   }
+  if (admission) facts03EvidenceAdmissions.set(evidence, admission);
   return evidence;
 }
 
@@ -1126,8 +1566,8 @@ function playwrightModifierProfile(
   const exact = QUALIFIED_FACTS02_KITS.find(profile =>
     pkg.cliSha256 === profile.cliSha256 && matchesExactKitExpectation(expectation, profile));
   const published = !hasReferenceFixtureLane(deps, expectation.artifactSchemaVersion) &&
-    pkg.cliSha256 === QUALIFIED_CURRENT_PUBLISHED_KIT.cliSha256 &&
-    matchesExactKitExpectation(expectation, QUALIFIED_CURRENT_PUBLISHED_KIT) ? QUALIFIED_CURRENT_PUBLISHED_KIT : undefined;
+    pkg.cliSha256 === QUALIFIED_PUBLISHED_KIT_1_16_1.cliSha256 &&
+    matchesExactKitExpectation(expectation, QUALIFIED_PUBLISHED_KIT_1_16_1) ? QUALIFIED_PUBLISHED_KIT_1_16_1 : undefined;
   const profile = published ?? (deps.qualifiedArchivePath ? exact : undefined);
   if (profile?.capabilities.testModifierProof && profile.capabilities.testModifierProofRequest) {
     return "negotiated";
@@ -1157,13 +1597,24 @@ export type KitSourceFactsRequest = {
   capabilitiesForPath?: (filePath: string) => KitRequiredCapabilities;
   allowPartialDeclarationsForPath?: (filePath: string) => boolean;
   deferPartialImports?: boolean;
+  facts03PowerShellOrigins?: readonly string[];
   onReader?: (reader: KitSourceReader) => void;
 };
+
+type AuthenticatedRawTestObservation =
+  | { kind: "AUTHENTICATED_TEXT"; text: string }
+  | { kind: "AUTHENTICATED_NON_TEXT" }
+  | { kind: "UNAVAILABLE" };
 
 export type KitSourceReader = {
   jsTsRelativeImportCandidateProof?: "mjs-extensionless-complete-v1";
   jsonRawLiteralContent?: "selected-test-json-v1";
   snapshotId: string;
+  readonly facts03Producer?: Facts03Producer;
+  readFacts03Evidence?: (selections: readonly Facts03SupplementSelection[]) => Promise<readonly Facts03ConsumerResult[]>;
+  acquireFacts03Supplements?: (selections: readonly Facts03SupplementSelection[]) => Promise<readonly Facts03Acquisition[]>;
+  validateFacts03Acquisition?: (selection: Facts03SupplementSelection, acquisition: Facts03Acquisition) => Facts03ValidationResult;
+  revalidateFacts03Proof?: (selection: Facts03SupplementSelection, proof: ValidatedFacts03Acquisition) => Facts03ValidationResult;
   producer: KitSourceEvidence["producer"];
   selectedFile: (filePath: string) => KitFileRecord;
   // Positive path-literal facts only; this never certifies text absence.
@@ -1180,6 +1631,7 @@ export type KitSourceReader = {
   cachedAuthenticatedFixtureContent?: (filePath: string) => Promise<string | undefined>;
   // Exact selected bytes for text-only predicates. This supplies no semantic facts.
   authenticatedRawTestContent?: (filePath: string) => string | undefined;
+  authenticatedRawTestObservation?: (filePath: string) => AuthenticatedRawTestObservation;
   explicitImportsCompleteWithExpressions?: (filePath: string, explicitImportCount: number) => boolean;
   expressionDomains?: (filePath: string) => Promise<readonly {
     linkedImportFactId?: string;
@@ -1211,7 +1663,7 @@ export type KitSourceReader = {
 // Private semantic compatibility profiles, independent of package/schema versions.
 // Add future producer identities only after qualifying the same proof contract.
 const IMPORT_PROOF_PROFILES: Readonly<Record<string, "mjs-extensionless-complete-v1">> = Object.freeze({
-  [QUALIFIED_CURRENT_PUBLISHED_KIT.cliSha256]: "mjs-extensionless-complete-v1",
+  [QUALIFIED_PUBLISHED_KIT_1_16_1.cliSha256]: "mjs-extensionless-complete-v1",
   [QUALIFIED_PUBLISHED_KIT_1_16_0.cliSha256]: "mjs-extensionless-complete-v1",
   [QUALIFIED_DIRECT_MODIFIER_KIT.cliSha256]: "mjs-extensionless-complete-v1",
   [QUALIFIED_SW123_P6_R2_KIT.cliSha256]: "mjs-extensionless-complete-v1",
@@ -1242,7 +1694,7 @@ const JSON_RAW_CONTENT_PROFILES: Readonly<Record<string, "selected-test-json-v1"
 // independently qualified selected generated and vendor raw occurrences without changing
 // the public role schema or admitting generated semantic source facts.
 const NON_SEMANTIC_RAW_CONTENT_PROFILES: ReadonlySet<string> = new Set([
-  ...QUALIFIED_PUBLISHED_CLI_DIGESTS,
+  ...QUALIFIED_MODERN_CLI_DIGESTS,
   QUALIFIED_DIRECT_MODIFIER_KIT.cliSha256,
   ...QUALIFIED_FACTS02_CLI_DIGESTS,
   // The exact R3 CLI also returns complete, hash-bound text occurrences
@@ -1277,7 +1729,7 @@ function readFreshProofSource(root: string, file: KitFileRecord): Buffer {
   return bytes;
 }
 
-function readFreshModifierSource(root: string, file: KitFileRecord): Buffer {
+export function readFreshModifierSource(root: string, file: KitFileRecord): Buffer {
   try {
     assertCanonicalReferenceOrigin(root, file.path);
     return readFreshProofSource(root, file);
@@ -1287,8 +1739,9 @@ function readFreshModifierSource(root: string, file: KitFileRecord): Buffer {
   }
 }
 
-function assertSourceReferencePremises(
+export function assertSourceReferencePremises(
   root: string, premises: readonly KitSourceReferencePremise[], inventory: ReadonlyMap<string, KitFileRecord>,
+  inspectFile?: (filePath: string, bytes: Uint8Array) => void,
 ): void {
   for (const premise of premises) {
     let state: KitSourceReferencePremise["state"] = "directory";
@@ -1323,13 +1776,15 @@ function assertSourceReferencePremises(
       if (sha256Hex(bytes) !== premise.contentSha256) {
         fail("stale-evidence", "Source reference premise content changed: " + premise.path);
       }
+      inspectFile?.(premise.path, bytes);
     }
   }
 }
 
 function createKitSourceReader(evidence: KitSourceEvidence, ctx: KitCommandContext, dispose: () => void | Promise<void>,
   testFiles: ProjectInventorySnapshot["testFiles"], rawSourceFiles: ProjectInventorySnapshot["sourceFiles"],
-  inventoryFiles: ProjectInventorySnapshot["files"], qualifiedTestModifierProof: boolean): KitSourceReader {
+  inventoryFiles: ProjectInventorySnapshot["files"], qualifiedNonSemanticRawContent: boolean, qualifiedTestModifierProof: boolean,
+  facts03?: Facts03Producer, powerShellOrigins: ReadonlySet<string> = new Set()): KitSourceReader {
   const cache = new Map<string, Promise<KitOccurrence>>();
   // A fresh stream frame is required for repeated predicates, especially
   // import absence, which can change while the origin SHA stays identical.
@@ -1344,16 +1799,44 @@ function createKitSourceReader(evidence: KitSourceEvidence, ctx: KitCommandConte
     externalPremises?: readonly KitSourceReferencePremise[];
   }>>();
   const contents = new Map<string, Promise<string>>();
-  const rawTestContents = new Map<string, string | undefined>();
+  const rawTestContents = new Map<string, AuthenticatedRawTestObservation>();
   const testFileByPath = new Map(testFiles.map(file => [file.relativePath, file]));
+  const rawSourceByPath = new Map(rawSourceFiles.map(file => [file.relativePath, file]));
   const r3 = (ctx.pkg.cliSha256 === QUALIFIED_B3_P1_KIT.cliSha256 ||
-    QUALIFIED_PUBLISHED_CLI_DIGESTS.includes(ctx.pkg.cliSha256) ||
+    facts03Admissions.has(ctx.pkg) || QUALIFIED_MODERN_CLI_DIGESTS.includes(ctx.pkg.cliSha256) ||
     QUALIFIED_FACTS02_CLI_DIGESTS.includes(ctx.pkg.cliSha256) ||
     QUALIFIED_BATCH_ARCHIVES.some(profile => profile.cliSha256 === ctx.pkg.cliSha256)) &&
     evidence.artifactSchemaVersion === "1.2.0";
   const domainPromises = new Map<string, Promise<ReturnType<typeof validateKitImportDomain>>>();
   const inventoryByPath = new Map(evidence.inventory.map(record => [record.path, record]));
   const assertFresh = (file: KitFileRecord) => readFreshProofSource(fs.realpathSync(evidence.source.projectRoot), file);
+  const readRawTestObservation = (filePath: string): AuthenticatedRawTestObservation => {
+    if (closed) fail("invalid-request", "The per-audit Kit reader is closed.");
+    validateKitRelativePath(filePath, "raw test content file");
+    const rawSource = rawSourceByPath.get(filePath);
+    const input = rawSource ?? testFileByPath.get(filePath);
+    if (!input) return { kind: "UNAVAILABLE" };
+    const file = inventoryByPath.get(filePath);
+    if (!file) fail("selection-incomplete", `Required file ${filePath} is missing from validated selected inventory.`);
+    if (input.sizeBytes !== file.sizeBytes) fail("stale-evidence", `${filePath} size differs from Lab's inventory.`);
+    if (file.sizeBytes > 200000) return { kind: "UNAVAILABLE" };
+    if (rawSource) {
+      assertKitNonSemanticRawContent(file, qualifiedNonSemanticRawContent);
+    } else if (!file.contentSha256 || file.status !== "unsupported" ||
+        evidence.fileEvidence.has(filePath) && !filePath.endsWith(".json")) {
+      return { kind: "UNAVAILABLE" };
+    }
+
+    const bytes = assertFresh(file);
+    const cached = rawTestContents.get(filePath);
+    if (cached) return cached;
+    const text = bytes.toString("utf8");
+    const observation: AuthenticatedRawTestObservation = !bytes.includes(0) && Buffer.from(text, "utf8").equals(bytes)
+      ? { kind: "AUTHENTICATED_TEXT", text }
+      : rawSource ? { kind: "UNAVAILABLE" } : { kind: "AUTHENTICATED_NON_TEXT" };
+    rawTestContents.set(filePath, observation);
+    return observation;
+  };
   const indexDir = path.join(ctx.workDir, "index");
   const jsonRawLiteralContent = r3 ? "selected-test-json-v1" : JSON_RAW_CONTENT_PROFILES[ctx.pkg.cliSha256];
   const p6R2 = ctx.pkg.cliSha256 === QUALIFIED_SW123_P6_R2_KIT.cliSha256 &&
@@ -1382,13 +1865,13 @@ function createKitSourceReader(evidence: KitSourceEvidence, ctx: KitCommandConte
       if (!file.contentSha256 || file.sizeBytes > 200000) fail("capability-insufficient", `${filePath} lacks bounded authenticated text evidence.`);
       return file;
     }
-    if (evidence.fileEvidence.has(filePath)) return file;
-    const rawSourceFile = rawSourceFiles.find((entry) => entry.relativePath === filePath);
+    const rawSourceFile = rawSourceByPath.get(filePath);
     if (rawSourceFile) {
       if (rawSourceFile.sizeBytes !== file.sizeBytes) fail("stale-evidence", `${filePath} size differs from Lab's inventory.`);
-      assertKitNonSemanticRawContent(file, NON_SEMANTIC_RAW_CONTENT_PROFILES.has(ctx.pkg.cliSha256));
+      assertKitNonSemanticRawContent(file, qualifiedNonSemanticRawContent);
       return file;
     }
+    if (evidence.fileEvidence.has(filePath) || powerShellOrigins.has(filePath)) return file;
     const testFile = testFiles.find((entry) => entry.relativePath === filePath);
     if (!jsonRawLiteralContent || !testFile || !filePath.endsWith(".json")) {
       fail("selection-incomplete", `Required file ${filePath} is not validated selected evidence.`);
@@ -1406,9 +1889,137 @@ function createKitSourceReader(evidence: KitSourceEvidence, ctx: KitCommandConte
       ? [{ id: fact.id, sourceSpecifier: fact.sourceSpecifier }] : []);
   };
   let closed = false;
+
+  const admission = facts03EvidenceAdmissions.get(evidence);
+  if (facts03 && (!admission || admission !== facts03Admissions.get(ctx.pkg) ||
+      facts03.distributionId !== admission.distribution.distributionId))
+    fail("package-identity", "FACTS03 reader requires evidence from its admitted installation.");
+  const ownedAcquisitions = new WeakSet<Facts03Acquisition>();
+  function freezeAcquisition<T>(value: T): T {
+    if (value && typeof value === "object") {
+      for (const member of Object.values(value)) freezeAcquisition(member);
+      Object.freeze(value);
+    }
+    return value;
+  }
+
+  async function acquireFacts03Supplements(selections: readonly Facts03SupplementSelection[]): Promise<readonly Facts03Acquisition[]> {
+    if (closed) fail("invalid-request", "The per-audit Kit reader is closed.");
+    if (!facts03) return selections.map(selection => ({ status: "UNAVAILABLE", reason: "unsupported-producer", selection }));
+
+    const identity = { producer: facts03, snapshotId: evidence.snapshotId, selectionFingerprint: evidence.source.selectionFingerprint };
+    type Job = {
+      request: Facts03SupplementRequest;
+      item: KitBatchSelector;
+      validateOrdinary: (raw: unknown) => boolean;
+      ordinary?: Record<string, unknown>;
+      outcome?: Facts03Acquisition;
+    };
+    const jobs = new Map<string, Job>();
+    const ordered = selections.map(selection => {
+      if (!Object.hasOwn(FACTS03_SUPPLEMENTS, selection.member) ||
+          !admission?.runtime.capabilities.includes(FACTS03_SUPPLEMENTS[selection.member].capability))
+        fail("invalid-request", "Unknown or unqualified FACTS03 supplement.");
+      let job: Job;
+      if ("path" in selection) {
+        const { path, member } = selection;
+        const file = inventoryByPath.get(path);
+        if (!file || FACTS03_SUPPLEMENTS[member].selector !== "audit-file" ||
+            (member === "powerShellReferenceOriginProof" && !/\.ps1$/i.test(path))) {
+          fail("invalid-request", "FACTS03 file request requires an applicable exact selected path.");
+        }
+        const item = { selector: "audit-file", path, page: 0 } as const;
+        job = { item, request: { ...identity, ...item, member }, validateOrdinary(raw) {
+          const page = validateFactPage(raw, { snapshotId: identity.snapshotId, path, pageIndex: 0 });
+          if ((raw as { schemaVersion: string }).schemaVersion !== facts03.artifactSchemaVersion) {
+            fail("schema-mismatch", "FACTS03 file page schema differs from the validated artifact.");
+          }
+          crossValidateFileRecord(file, page.file);
+          return page.status === "unsupported";
+        } };
+      } else {
+        const { member, factId } = selection;
+        if (member === "destinationDomainProof") {
+          const item = { selector: "audit-import-domain", factId } as const;
+          const fact = expressions.get(factId);
+          if (!fact) fail("invalid-request", "FACTS03 domain request requires an authenticated expression fact ID.");
+          job = { item, request: { ...identity, ...item, member }, validateOrdinary(raw) {
+            validateKitImportDomain(raw, evidence, fact);
+            return false;
+          } };
+        } else {
+          const entry = importsById.get(factId);
+          if (!entry || FACTS03_SUPPLEMENTS[member].selector !== "audit-import-target") {
+            fail("invalid-request", "FACTS03 target request requires an authenticated import fact ID.");
+          }
+          const item = { selector: "audit-import-target", factId } as const;
+          job = { item, request: { ...identity, ...item, member }, validateOrdinary(raw) {
+            validateKitImportProof(raw, { snapshotId: identity.snapshotId, fact: entry.fact, evidence });
+            return false;
+          } };
+        }
+      }
+      // Producer, snapshot and selection are fixed for the entire invocation.
+      const key = JSON.stringify(job.request);
+      const existing = jobs.get(key);
+      if (existing) return existing;
+      jobs.set(key, job);
+      return job;
+    });
+
+    async function attempt(group: readonly Job[], recovering: boolean): Promise<void> {
+      const omitted = await Promise.all(group.map(async job => {
+        if (closed) fail("invalid-request", "The per-audit Kit reader is closed.");
+        let standalone = false;
+        const raw = await runKitQuery(ctx, indexDir, job.item, KIT_STDOUT_MAX_BYTES, {
+          member: job.request.member, standaloneOnly: recovering && group.length === 1,
+          onStandalone: () => { standalone = true; },
+        });
+        if (closed) fail("invalid-request", "The per-audit Kit reader is closed.");
+        const unsupported = job.validateOrdinary(raw);
+        const ordinary = { ...(raw as Record<string, unknown>) };
+        const member = job.request.member;
+        const delivered = Object.hasOwn(ordinary, member);
+        const rawSupplement = ordinary[member];
+        for (const name of Object.keys(FACTS03_SUPPLEMENTS)) delete ordinary[name];
+        job.ordinary ??= ordinary;
+        if (delivered) {
+          job.outcome = { status: "DELIVERED", request: job.request, ordinary: job.ordinary, rawSupplement };
+        } else if (unsupported || standalone) {
+          job.outcome = { status: "UNAVAILABLE", request: job.request, ordinary: job.ordinary,
+            reason: unsupported ? "unsupported-response" : "missing-standalone-member" };
+        }
+        return job.outcome ? undefined : job;
+      }));
+      const missing = omitted.filter(job => job !== undefined);
+      if (missing.length === 0) return;
+      // A stream frame always contains a single item. Recover it through
+      // standalone lookup without replaying the frame.
+      const limit = ctx.stream ? 1 : Math.max(1, Math.floor(group.length / 2));
+      for (let start = 0; start < missing.length; start += limit) {
+        await attempt(missing.slice(start, start + limit), true);
+      }
+    }
+
+    const pending = [...jobs.values()];
+    for (let start = 0; start < pending.length; start += KIT_LOOKUP_CONCURRENCY) {
+      await attempt(pending.slice(start, start + KIT_LOOKUP_CONCURRENCY), false);
+    }
+    for (const job of pending) ownedAcquisitions.add(freezeAcquisition(job.outcome!));
+    return ordered.map(job => job.outcome!);
+  }
+  const expressions = new Map(facts03 ? [...evidence.fileEvidence.values()].flatMap(({ facts }) =>
+    facts.filter(fact => fact.kind === "dynamic-import-expression").map(fact => [fact.id, fact] as const)) : []);
   function readAuthenticatedContent(filePath: string, fixtureOnly = false): Promise<string> {
     if (closed) fail("invalid-request", "The per-audit Kit reader is closed.");
     const file = selectedFile(filePath);
+    if (rawSourceByPath.has(filePath)) {
+      const raw = readRawTestObservation(filePath);
+      if (raw.kind !== "AUTHENTICATED_TEXT") {
+        fail("capability-insufficient", `${filePath} lacks bounded authenticated raw-source text.`);
+      }
+      return Promise.resolve(raw.text);
+    }
     const fixtureJson = fixtureOnly && filePath.endsWith(".json");
     if (fixtureOnly && !fixtureJson && (!["parsed", "partial"].includes(file.status) ||
         !SOURCE_LANGUAGES.has(file.language) || file.lineCount === null || !file.contentSha256)) {
@@ -1511,8 +2122,92 @@ function createKitSourceReader(evidence: KitSourceEvidence, ctx: KitCommandConte
     })());
     return contents.get(filePath)!;
   }
+  const facts03Root = facts03 ? fs.realpathSync.native(evidence.source.projectRoot) : undefined;
+  function facts03ValidationContext(selection: Facts03SupplementSelection): Facts03ValidationContext {
+    if (closed) fail("invalid-request", "The per-audit Kit reader is closed.");
+    const root = () => {
+      try {
+        if (facts03Root && fs.realpathSync.native(evidence.source.projectRoot) === facts03Root) return facts03Root;
+      } catch {
+        fail("stale-evidence", "FACTS03 project root cannot be inspected.");
+      }
+      fail("stale-evidence", "FACTS03 project root identity changed.");
+    };
+    return {
+      admittedProducer: facts03, admission, selection, evidence, resolutionPlatform: process.platform === "win32" ? "win32" : "posix",
+      nodeVersion: process.version,
+      readCurrentSource: file => {
+        if (file.sizeBytes > KIT_MANIFEST_MAX_BYTES) fail("capability-insufficient", "FACTS03 source exceeds the bounded read policy.");
+        return readFreshModifierSource(root(), file);
+      },
+      verifyCurrentPremises: (premises, inspectFile) => assertSourceReferencePremises(root(), premises, inventoryByPath, inspectFile),
+    };
+  }
+  const facts03Results = new Map<string, Promise<Facts03ValidationResult>>();
+  const validateSupplement = (selection: Facts03SupplementSelection, acquisition: Facts03Acquisition) => {
+    if (admission && !ownedAcquisitions.has(acquisition))
+      fail("package-identity", "FACTS03 acquisition belongs to a different admitted reader.");
+    return validateFacts03Acquisition(acquisition, facts03ValidationContext(selection));
+  };
+  const revalidateSupplement = (selection: Facts03SupplementSelection, proof: ValidatedFacts03Acquisition) =>
+    revalidateFacts03Proof(proof, facts03ValidationContext(selection));
+
+  async function readFacts03Evidence(selections: readonly Facts03SupplementSelection[]): Promise<readonly Facts03ConsumerResult[]> {
+    if (closed) fail("invalid-request", "The per-audit Kit reader is closed.");
+    if (!facts03) return selections.map(selection => normalizeFacts03Evidence(selection,
+      { status: "UNAVAILABLE", selection, reason: "unsupported-producer" }));
+
+    // The map belongs to this admitted producer, snapshot and selection only.
+    const jobs = new Map<string, Promise<Facts03ValidationResult>>();
+    const missing = new Map<string, Facts03SupplementSelection>();
+    const ordered = selections.map(selection => {
+      const key = JSON.stringify([selection.member, "path" in selection ? ["path", selection.path] : ["factId", selection.factId]]);
+      if (!jobs.has(key) && !missing.has(key)) {
+        const previous = facts03Results.get(key);
+        const expected = { ...selection };
+        if (previous) {
+          jobs.set(key, previous.then(proof => {
+            if (proof.status !== "VALIDATED") return proof;
+            const current = revalidateSupplement(expected, proof);
+            if (current.status === "UNAVAILABLE") facts03Results.set(key, Promise.resolve(current));
+            return current;
+          }));
+        } else {
+          missing.set(key, expected);
+        }
+      }
+      return { selection, key };
+    });
+    if (missing.size) {
+      const batch = acquireFacts03Supplements([...missing.values()]);
+      let index = 0;
+      for (const [key, expected] of missing) {
+        const position = index++;
+        const validated = batch.then(deliveries => validateSupplement(expected, deliveries[position]!));
+        facts03Results.set(key, validated);
+        jobs.set(key, validated);
+      }
+    }
+    return Promise.all(ordered.map(async ({ selection, key }) => {
+      const validated = await jobs.get(key)!;
+      if (closed) fail("invalid-request", "The per-audit Kit reader is closed.");
+      return normalizeFacts03Evidence(selection, validated);
+    }));
+  }
+
   const reader: KitSourceReader = {
-    snapshotId: evidence.snapshotId, producer: evidence.producer, dispose: () => { closed = true; contents.clear(); rawTestContents.clear(); return dispose(); },
+    facts03Producer: facts03,
+    readFacts03Evidence,
+    acquireFacts03Supplements,
+    validateFacts03Acquisition: validateSupplement,
+    revalidateFacts03Proof: revalidateSupplement,
+    snapshotId: evidence.snapshotId, producer: evidence.producer, dispose: () => {
+      closed = true;
+      facts03Results.clear();
+      contents.clear();
+      rawTestContents.clear();
+      return dispose();
+    },
     jsTsRelativeImportCandidateProof: IMPORT_PROOF_PROFILES[ctx.pkg.cliSha256],
     jsonRawLiteralContent,
     selectedFile,
@@ -1561,21 +2256,20 @@ function createKitSourceReader(evidence: KitSourceEvidence, ctx: KitCommandConte
       return text;
     } : undefined,
     authenticatedRawTestContent: r3 ? filePath => {
-      if (closed) fail("invalid-request", "The per-audit Kit reader is closed.");
-      validateKitRelativePath(filePath, "raw test content file");
-      const input = testFileByPath.get(filePath);
-      if (!input) return undefined;
-      const file = evidence.inventory.find(record => record.path === filePath);
-      if (!file) fail("selection-incomplete", `Required file ${filePath} is missing from validated selected inventory.`);
-      if (input.sizeBytes !== file.sizeBytes) fail("stale-evidence", `${filePath} size differs from Lab's inventory.`);
-      if (!file.contentSha256 || file.sizeBytes > 200000 || file.status !== "unsupported" ||
-          evidence.fileEvidence.has(filePath) && !filePath.endsWith(".json")) return undefined;
-      const bytes = assertFresh(file);
-      if (rawTestContents.has(filePath)) return rawTestContents.get(filePath);
-      const decoded = bytes.toString("utf8");
-      const text = !bytes.includes(0) && Buffer.from(decoded, "utf8").equals(bytes) ? decoded : undefined;
-      rawTestContents.set(filePath, text);
-      return text;
+      const observation = readRawTestObservation(filePath);
+      return observation.kind === "AUTHENTICATED_TEXT" ? observation.text : undefined;
+    } : undefined,
+    authenticatedRawTestObservation: r3 ? filePath => {
+      try {
+        return readRawTestObservation(filePath);
+      } catch (error) {
+        if ((error instanceof KitSourceEvidenceAcquisitionError &&
+            (error.category === "stale-evidence" || error.category === "selection-incomplete")) ||
+            ["ENOENT", "ENOTDIR", "EACCES", "EPERM"].includes((error as NodeJS.ErrnoException).code ?? "")) {
+          return { kind: "UNAVAILABLE" };
+        }
+        throw error;
+      }
     } : undefined,
     unsupportedRawContentReason(filePath) {
       if (closed) fail("invalid-request", "The per-audit Kit reader is closed.");
@@ -1798,7 +2492,8 @@ export function selectKitSourceRoots(
   inventory: ProjectInventorySnapshot,
   requiredPaths: readonly string[] = inventory.files.filter(labRequiresKitFacts).map((entry) => entry.relativePath),
   rawSourcePaths: readonly string[] = [],
-  qualifiedTsconfigContent = false
+  qualifiedTsconfigContent = false,
+  powerShellOrigins: ReadonlySet<string> = new Set(),
 ): KitSourceScope {
   const base = fs.realpathSync(targetRoot);
   const byPath = new Map(inventory.files.map((entry) => [entry.relativePath, entry]));
@@ -1822,7 +2517,7 @@ export function selectKitSourceRoots(
     const rawJson = rawTests.has(filePath) && isKitJsonTestContentPath(filePath, qualifiedTsconfigContent);
     const rawSource = (entry?.role === "generated" || entry?.role === "vendor") && rawSources.has(filePath);
     const rawConfig = entry?.role === "config" && filePath.endsWith(".gradle.kts") && rawSourcePaths.includes(filePath);
-    if (entry && !labRequiresKitFacts(entry) && !rawJson && !rawSource && !rawConfig) { excludedPaths.push(filePath); continue; }
+    if (entry && !labRequiresKitFacts(entry) && !rawJson && !rawSource && !rawConfig && !powerShellOrigins.has(filePath)) { excludedPaths.push(filePath); continue; }
     if (!entry) { unresolvedPaths.push(filePath); continue; }
     try {
       let current = base;
@@ -1863,6 +2558,11 @@ function isKitJsonTestContentPath(filePath: string, qualifiedTsconfigContent: bo
     segments.some((segment) => ["test", "tests", "__tests__", "fixtures"].includes(segment));
 }
 
+// Selection may use the expected profile. Acquisition still authenticates installed bytes.
+export function expectsFacts03Producer(deps?: KitSourceProviderDependencies): boolean {
+  return FACTS03_PROFILES.some(profile => (deps?.expectation ?? QUALIFIED_CURRENT_PUBLISHED_KIT) === profile);
+}
+
 export async function collectKitSourceFacts(
   request: KitSourceFactsRequest,
   deps: KitSourceProviderDependencies = {}
@@ -1871,6 +2571,15 @@ export async function collectKitSourceFacts(
   const targetRoot = path.resolve(request.targetRoot);
   let readerIssued = false;
   const requiredSet = new Set(request.requiredPaths ?? request.inventory.files.filter(labRequiresKitFacts).map((entry) => entry.relativePath));
+  const powerShellOrigins = new Set(request.facts03PowerShellOrigins);
+  if (powerShellOrigins.size && !expectsFacts03Producer(deps)) {
+    fail("package-identity", "FACTS03 PowerShell selection requires the exact qualified producer.");
+  }
+  const scriptOrigins = new Set(request.inventory.scriptFiles.filter(entry =>
+    entry.role !== "config" && /\.ps1$/i.test(entry.relativePath)).map(entry => entry.relativePath));
+  for (const origin of powerShellOrigins) {
+    if (!scriptOrigins.has(origin)) fail("invalid-request", "FACTS03 PowerShell selection requires a relevant inventory script.");
+  }
   if (request.predicateRequirements) {
     if (!request.requiredPaths || !request.capabilitiesForPath) fail("invalid-request", "Predicate acquisition requires explicit selected paths and per-path capabilities.");
     for (const filePath of requiredSet) {
@@ -1891,11 +2600,11 @@ export async function collectKitSourceFacts(
     requiredSet.has(entry.relativePath) && request.capabilitiesForPath?.(entry.relativePath).length === 0);
   const rawSourcePaths = [...rawSourceFiles, ...rawConfigFiles].map((entry) => entry.relativePath);
   deps.receipt?.setStage("lab-required-source-scope");
-  const scope = selectKitSourceRoots(targetRoot, request.inventory, [...requiredSet], rawSourcePaths,
-    isProofProfile(expectation));
+  const scope = selectKitSourceRoots(targetRoot, request.inventory, [...requiredSet, ...powerShellOrigins], rawSourcePaths,
+    isProofProfile(expectation), powerShellOrigins);
   deps.receipt?.write("lab-required-source-scope", scope);
   if (!scope.complete) fail("selection-incomplete", `unresolved required paths: ${scope.unresolvedPaths.join(", ")}; excluded required paths: ${scope.excludedPaths.join(", ")}.`);
-  const requiredEntries = request.inventory.files.filter((entry) => requiredSet.has(entry.relativePath));
+  const requiredEntries = request.inventory.files.filter(entry => requiredSet.has(entry.relativePath) || powerShellOrigins.has(entry.relativePath));
   if (requiredEntries.length === 0) {
     // Nothing to ask Kit about: Lab's inventory has no source/test file in a
     // Kit-supported language. The package is not resolved and no index is
@@ -1922,19 +2631,48 @@ export async function collectKitSourceFacts(
     expectation, installedPackageRoot: deps.installedPackageRoot ?? null,
     archivePath: deps.qualifiedArchivePath ?? null, observedArchive: archive,
   });
-  const pkg = resolveInstalledKitPackage({ installedPackageRoot: deps.installedPackageRoot, expectation });
+  const pkg = resolveInstalledKitPackage({ installedPackageRoot: deps.installedPackageRoot, expectation,
+    qualifiedArchivePath: deps.qualifiedArchivePath });
+  const admission = facts03Admissions.get(pkg);
+  const qualifiedNonSemanticRawContent = !!admission || NON_SEMANTIC_RAW_CONTENT_PROFILES.has(pkg.cliSha256);
+  const facts03 = admission && FACTS03_PROFILES.find(profile => profile.distributionId === admission.distribution.distributionId)!;
+  if (archive && admission && archive.sha256 !== admission.distribution.archiveSha256)
+    fail("package-identity", "Observed receipt archive differs from the admitted distribution.");
+  const association = admission?.distribution.sourceAssociation;
+  if (deps.facts03Qualification &&
+      (!association || !("releaseTag" in association) || deps.facts03Qualification.sourceSha !== association.sourceSha ||
+        deps.facts03Qualification.sourceTree !== association.sourceTree)) {
+    fail("package-identity", "FACTS03 development source identity differs from the qualified release tag.");
+  }
   const facts02 = QUALIFIED_FACTS02_KITS.find(profile => profile.cliSha256 === pkg.cliSha256);
   const managed = facts02 ?? QUALIFIED_BATCH_ARCHIVES.find(profile => profile.cliSha256 === pkg.cliSha256);
+  let facts02Admission: Facts02Admission | undefined;
   if (managed) {
     if (!deps.installedPackageRoot || !deps.qualifiedArchivePath ||
         sha256Hex(readBoundedFile(deps.qualifiedArchivePath, 2 * 1024 * 1024, "package-identity", "Qualified Kit archive")) !== managed.archiveSha256) {
       fail("package-identity", "Managed Kit requires the exact qualified local archive and installed package root.");
     }
-    if (facts02) authenticateFacts02Package(deps.qualifiedArchivePath, pkg, facts02);
+    if (facts02) {
+      const archivePath = deps.qualifiedArchivePath;
+      const requestedRoot = deps.installedPackageRoot;
+      facts02Admission = admitFacts02Package(archivePath, pkg, facts02, requestedRoot);
+      if (deps.facts02Admission && !isDeepStrictEqual(deps.facts02Admission, facts02Admission)) {
+        fail("package-identity", "FACTS02 admission changed between request and acquisition.");
+      }
+      if (facts02Admission.mode === "QUALIFIED_CONSUMER_COPY") {
+        const admittedDigest = facts02Admission.qualificationSha256;
+        facts02CustodyLaunches.set(pkg, () => {
+          const current = admitFacts02Package(archivePath, pkg, facts02, requestedRoot);
+          if (current.mode !== "QUALIFIED_CONSUMER_COPY" || current.qualificationSha256 !== admittedDigest) {
+            fail("package-identity", "FACTS02 consumer custody identity changed before launch.");
+          }
+        });
+      }
+    }
     if (!deps.workDir && !deps.receipt) fail("invalid-request", "Managed Kit requires a task-owned work directory or audit receipt.");
     deps = { ...deps, launchGuard: deps.launchGuard ?? createKitLaunchGuard() };
   }
-  if (QUALIFIED_PUBLISHED_CLI_DIGESTS.includes(pkg.cliSha256)) {
+  if (admission || QUALIFIED_MODERN_CLI_DIGESTS.includes(pkg.cliSha256)) {
     deps = { ...deps, launchGuard: deps.launchGuard ?? createKitLaunchGuard() };
   }
   let qualifiedR3Archive: (typeof QUALIFIED_R3_ARCHIVES)[number] | undefined;
@@ -1950,8 +2688,10 @@ export async function collectKitSourceFacts(
 
   deps.receipt?.write("kit-package", {
     ...pkg, expectation, archive,
+    ...(facts03 && { facts03, facts03Admission: admission }),
     ...(qualifiedR3Archive && { qualifiedR3Archive }),
     ...(managed && { qualifiedBatchArchive: managed }),
+    ...(facts02Admission && { facts02Admission }),
   });
   const expectedSnapshot = request.expectedWholeProjectSnapshot;
   if (expectedSnapshot !== undefined && !/^[a-f0-9]{64}$/.test(expectedSnapshot))
@@ -1992,10 +2732,13 @@ export async function collectKitSourceFacts(
                 `${entry.relativePath} is ${entry.sizeBytes} byte(s) in Lab's inventory but ${record.sizeBytes} in Kit's index.`
               );
             }
-            if (!labRequiresKitFacts(entry) && !rawConfigFiles.includes(entry)) {
+            if (powerShellOrigins.has(entry.relativePath) && !record.contentSha256) {
+              fail("capability-insufficient", `${entry.relativePath} lacks authenticated PowerShell source identity.`);
+            }
+            if (!powerShellOrigins.has(entry.relativePath) && !labRequiresKitFacts(entry) && !rawConfigFiles.includes(entry)) {
               assertRequiredCapabilities(record, request.capabilitiesForPath?.(record.path) ?? request.requiredCapabilities);
               if (rawSourcePaths.includes(entry.relativePath)) {
-                assertKitNonSemanticRawContent(record, NON_SEMANTIC_RAW_CONTENT_PROFILES.has(pkg.cliSha256));
+                assertKitNonSemanticRawContent(record, qualifiedNonSemanticRawContent);
               } else {
                 assertKitJsonRawContent(record, isProofProfile(expectation) ||
                   JSON_RAW_CONTENT_PROFILES[pkg.cliSha256] === "selected-test-json-v1");
@@ -2018,7 +2761,7 @@ export async function collectKitSourceFacts(
     if (expectedSnapshot !== undefined && evidence.snapshotId !== expectedSnapshot)
       fail("stale-evidence", "The acquired whole-project Kit snapshot differs from the frozen replay snapshot.");
     const snapshot = adaptKitEvidenceToSourceFacts({
-      qualifiedDirectModifiers: [QUALIFIED_DIRECT_MODIFIER_KIT, ...QUALIFIED_PUBLISHED_KITS, ...QUALIFIED_FACTS02_KITS].some(profile =>
+      qualifiedDirectModifiers: !!admission || [QUALIFIED_DIRECT_MODIFIER_KIT, ...QUALIFIED_MODERN_KITS, ...QUALIFIED_FACTS02_KITS].some(profile =>
         pkg.cliSha256 === profile.cliSha256 && matchesExactKitExpectation(expectation, profile)),
       evidence,
       inventory: request.inventory,
@@ -2030,15 +2773,18 @@ export async function collectKitSourceFacts(
     if (scope.widerSelection) snapshot.warnings.push("Required root-level source selected with --src .; only validated selected files provide source evidence.");
     if (request.onReader) {
       const fixtureExtensionLane = hasReferenceFixtureLane(deps, evidence.artifactSchemaVersion);
-      const capabilities = facts02?.capabilities ??
-        (!fixtureExtensionLane && pkg.cliSha256 === QUALIFIED_CURRENT_PUBLISHED_KIT.cliSha256
-          ? QUALIFIED_CURRENT_PUBLISHED_KIT.capabilities : undefined);
+      // Evidence acquisition has authenticated the exact FACTS03 package.
+      const capabilities = facts03
+        ? { ordinarySourceReference: true, expressionReference: true } as const
+        : facts02?.capabilities ??
+        (!fixtureExtensionLane && pkg.cliSha256 === QUALIFIED_PUBLISHED_KIT_1_16_1.cliSha256
+          ? QUALIFIED_PUBLISHED_KIT_1_16_1.capabilities : undefined);
       const context: KitCommandContext = { pkg, runCommand: deps.runCommand ?? runMeasuredCommand,
         workDir, logDir: path.join(workDir, "logs"), sequence: { next: 1_000_000 }, receipt: deps.receipt,
         guard: deps.launchGuard, onKitLaunch: deps.onKitLaunch,
         ordinarySourceReference: capabilities?.ordinarySourceReference ?? (fixtureExtensionLane ? deps.testOnlyOrdinarySourceReference : undefined),
         directExternalReference: facts02 === QUALIFIED_FACTS02_EXTERNAL_REFERENCE_KIT ||
-          (!fixtureExtensionLane && pkg.cliSha256 === QUALIFIED_CURRENT_PUBLISHED_KIT.cliSha256) ||
+          (!fixtureExtensionLane && pkg.cliSha256 === QUALIFIED_PUBLISHED_KIT_1_16_1.cliSha256) ||
           (fixtureExtensionLane && deps.testOnlyDirectExternalReference) ? true : undefined,
         expressionReference: capabilities?.expressionReference ?? (fixtureExtensionLane ? deps.testOnlyExpressionReference : undefined) };
       configureKitTransport(context, deps, evidence.source, path.join(workDir, "index"), streamState);
@@ -2046,7 +2792,7 @@ export async function collectKitSourceFacts(
         await close();
         if (ownedWorkDir) fs.rmSync(workDir, { recursive: true, force: true });
       }, request.inventory.testFiles, rawSourceFiles, request.inventory.files,
-      playwrightModifierProfile(pkg, expectation, deps) !== undefined);
+      qualifiedNonSemanticRawContent, playwrightModifierProfile(pkg, expectation, deps) !== undefined, facts03, powerShellOrigins);
       request.onReader(reader);
       readerIssued = true;
     }

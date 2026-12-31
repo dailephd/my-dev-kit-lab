@@ -1,5 +1,6 @@
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import fs from "node:fs";
+import { performance } from "node:perf_hooks";
 import os from "node:os";
 import path from "node:path";
 import { createKitLaunchGuard, type KitLaunchEvent } from "../../src/audits/core/kitLaunchGuard.js";
@@ -21,6 +22,7 @@ const program = [
   '  if (item.page === 700) { process.stdout.write("{"); process.exitCode = 9; lines.close(); process.stdin.destroy(); return; }',
   '  if (item.page === 701) { process.stderr.write("noise"); return; }',
   '  if (item.page === 702) { return; }',
+  '  if (item.page === 703) { process.stdout.write(JSON.stringify({schemaVersion:"1.0.0",requestId:null,status:"incomplete",error:{code:"AUDIT_STREAM_TIMEOUT",fatal:true}}) + "\\n"); return; }',
   '  const digest = createHash("sha256").update(line).digest("hex");',
   '  const ok = item.page !== 699;',
   '  if (!ok) process.exitCode = 2;',
@@ -104,6 +106,30 @@ it.each([[700, /truncated/], [701, /stderr/], [702, /timed out/]] as const)(
     expect(f.events.filter(e => ["completed", "cancelled"].includes(e.status))).toHaveLength(1);
   }, 15_000,
 );
+
+it("retires overdue idle sessions before dispatch when the timer has not run", async () => {
+  const { ask, stream, streams } = fixture({});
+  const realNow = performance.now.bind(performance);
+  try {
+    await expect(ask(0)).resolves.toMatchObject({ page: 0 });
+    const elapsed = vi.spyOn(performance, "now").mockImplementation(() => realNow() + 61_000);
+    const next = ask(1);
+    elapsed.mockRestore();
+    await expect(next).resolves.toMatchObject({ page: 1 });
+    expect(streams.filter(event => ["retiring", "closed", "frame-sent"].includes(event.type))
+      .map(event => event.reason ?? event.type)).toEqual(["frame-sent", "idle", "closed", "frame-sent"]);
+  } finally {
+    await stream.close();
+  }
+});
+
+it("rejects an unmatched response while a request is active and awaits cancellation", async () => {
+  const { ask, stream, streams } = fixture({});
+  await expect(ask(703)).rejects.toThrow("response identity or status mismatch");
+  await stream.close();
+  expect(streams.some(event => event.type === "frame-complete")).toBe(false);
+  expect(streams.find(event => event.type === "closed")?.reason).toContain("Command cancelled");
+});
 
 it("caps pending clients and rejects all queued promises after disposal", async () => {
   const f = fixture();

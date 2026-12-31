@@ -56,6 +56,19 @@ describe("package script contract: test vs verify", () => {
     expect(qualifies(workflow.replace(isolated, isolated + " -t PHYSICAL-PATH-ALIAS"))).toBe(false);
   });
 
+  it.each([
+    ["ci.yml", "run: npm test -- --exclude"],
+    ["pre-release-latest-node-readiness.yml", "run: npm run test:public -- --exclude"],
+  ])("binds the published historical producer before discovery in %s", (filename, testStep) => {
+    const workflow = fs.readFileSync(path.join(repoRoot, ".github/workflows", filename), "utf8");
+    const setup = 'run: npm exec --call "node --import tsx scripts/run-verification-lane.mjs --prepare-historical-ci"';
+    const install = workflow.indexOf("run: npm ci");
+    const binding = workflow.indexOf(setup);
+    expect(install).toBeGreaterThanOrEqual(0);
+    expect(binding).toBeGreaterThan(install);
+    expect(workflow.indexOf(testStep)).toBeGreaterThan(binding);
+  });
+
   it("defines a verify script", () => {
     expect(pkg.scripts.verify).toBeDefined();
   });

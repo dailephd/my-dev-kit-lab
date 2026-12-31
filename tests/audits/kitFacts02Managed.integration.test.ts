@@ -118,6 +118,14 @@ exact("exact FACTS02: conditioned Playwright skip survives complete exit 0 and t
   const complete = await nativeAudit(fixture, "none", "none");
   expect(complete.exit).toBe(0);
   expect(complete.ids).toEqual(expectedIds);
+  const selected = candidate().facts02Admission!;
+  const packageEvidence = JSON.parse(fs.readFileSync(path.join(complete.receipt, "kit-package.json"), "utf8")).evidence;
+  expect(packageEvidence.facts02Admission).toEqual(selected);
+  if (selected.mode === "QUALIFIED_CONSUMER_COPY") {
+    expect(selected.historicalReceiptSha256).toBe("81a4673848803c6d3afd7701424e99e94d081f8eff8cc15c823cb3ca1e8bd8c1");
+    expect(selected.qualification.consumer.packageRoot).toBe(fs.realpathSync(packageRoot!));
+    expect(selected.qualificationSha256).not.toBe(selected.historicalReceiptSha256);
+  }
   const threshold = await nativeAudit(fixture, "threshold", "medium");
   expect(threshold.exit).toBe(1);
   expect(threshold.ids).toEqual(expectedIds);

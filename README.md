@@ -12,7 +12,7 @@ v0.9.0 adds the `agent-success-rate` plugin, the eighth registered experiment pl
 
 **Lab v0.11.0** uses the runtime dependency @dailephd/my-dev-kit@1.16.0 for source-evidence audits. LAB-EVIDENCE-01 supports authorized capture, import, and scoped certification. See [current acceptance and limitations](docs/CURRENT_STATE.md#v0110-source-evidence-and-current-product-acceptance).
 
-Lab 0.11.1 pins exact Kit 1.16.1 for LAB-FACTS-02 source evidence. It strengthens predicate-scoped reference and Playwright evidence and corrects package-command and changelog qualification. See the [implementation state](docs/CURRENT_STATE.md#next-corrective-planning-reservation-2026-11-25).
+Lab v0.11.2 implements LAB-FACTS-03 and uses exact Kit 1.16.5 by default, with configured-candidate destination validation. The paired override admits the separately qualified corrective Kit implementation. Lab 0.11.1 pinned Kit 1.16.1 for LAB-FACTS-02 source evidence; see its [historical record](docs/CURRENT_STATE.md#next-corrective-planning-reservation-2026-11-25). See [current capabilities and limits](docs/CURRENT_STATE.md#v0112--lab-facts-03).
 
 The v0.9.2 release corrected external npm package entrypoint validation, preserved strict Lab self-package validation, eliminated nine inherited false positives, corrected Semgrep failed/incomplete-scan evidence, and included campaign filesystem identity, path-safety, and cross-platform corrections. Security verdict strictness is unchanged. The v0.9.2 release-document state is final; actual npm publication is established separately through registry evidence.
 

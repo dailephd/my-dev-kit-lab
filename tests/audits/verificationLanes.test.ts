@@ -7,9 +7,16 @@ import { afterEach, describe, expect, it } from "vitest";
 // @ts-expect-error Existing verification entrypoints are plain ESM scripts.
 import { verifyPrivateBytes, validateBinding, inspectProspectiveDraftBundle, PROSPECTIVE_DRAFT_CONTRACT, PROSPECTIVE_DRAFT_ROLES } from "../../scripts/verify-private-provenance.mjs";
 // @ts-expect-error Existing verification entrypoints are plain ESM scripts.
-import { sourceIdentity, observeSourceExecution, runPublicTests, publicTemporaryRoot, ownedDirectory, PRIVATE_TEST_FILES, publicExecutionScope } from "../../scripts/run-verification-lane.mjs";
+import { sourceIdentity, observeSourceExecution, runPublicTests, publicTemporaryRoot, ownedDirectory, currentRuntimeDirectory, PRIVATE_TEST_FILES, publicExecutionScope, requireCurrentPublicPrerequisites } from "../../scripts/run-verification-lane.mjs";
 const owned: string[] = [];
 const sha = (bytes: string | Buffer) => createHash("sha256").update(bytes).digest("hex");
+
+it("requires both FACTS02 bindings before formal public listing", () => {
+  expect(() => requireCurrentPublicPrerequisites(process.cwd(), {}))
+    .toThrow(/LAB_FACTS02_KIT_ARCHIVE \+ LAB_FACTS02_KIT_PACKAGE_ROOT/);
+  expect(() => requireCurrentPublicPrerequisites(process.cwd(), { LAB_FACTS02_KIT_ARCHIVE: "one-binding" }))
+    .toThrow(/LAB_FACTS02_KIT_ARCHIVE \+ LAB_FACTS02_KIT_PACKAGE_ROOT/);
+});
 
 describe("inactive prospective Kit draft evidence inspection", () => {
   // Synthetic bytes exercise integrity/refusal logic only. These are not native
@@ -102,6 +109,20 @@ function fixture() {
   return { root, inputs: { paths } };
 }
 describe("public temporary IPC root", () => {
+  it("reuses only existing canonical project-owned current runtime directories", () => {
+    const { root } = fixture();
+    const local = fs.mkdtempSync(path.join(root, "retained-"));
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), "runtime-outside-"));
+    owned.push(outside);
+    const fallback = path.join(root, "fallback");
+    expect(currentRuntimeDirectory(root, root, fallback, local)).toBe(fs.realpathSync(local));
+    expect(fs.existsSync(fallback)).toBe(false);
+    expect(() => currentRuntimeDirectory(root, root, fallback, outside)).toThrow("outside");
+    expect(() => currentRuntimeDirectory(root, root, fallback, local + path.sep + ".." + path.sep + path.basename(local))).toThrow("canonical");
+    const alias = path.join(root, "linked");
+    fs.symlinkSync(local, alias, process.platform === "win32" ? "junction" : "dir");
+    expect(() => currentRuntimeDirectory(root, root, fallback, alias)).toThrow("Unsafe");
+  });
   it("inherits the project temporary root in a real tsx command and preserves failure exit status", () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "ipc-child-")); owned.push(root);
     const temp = publicTemporaryRoot(process.cwd());

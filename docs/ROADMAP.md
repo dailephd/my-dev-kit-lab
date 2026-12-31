@@ -16,7 +16,7 @@ flowchart LR
   V063 --> V070[v0.7.0] --> V071[v0.7.1] --> V072[v0.7.2]
   V072 --> V080[v0.8.0] --> V081[v0.8.1] --> V082[v0.8.2]
   V082 --> V090[v0.9.0] --> V091[v0.9.1] --> V092[v0.9.2] --> V093[v0.9.3]
-  V093 --> V094[v0.9.4] --> V095[v0.9.5] --> V096[v0.9.6] --> V097[v0.9.7] --> V0100[v0.10.0] --> V0110[v0.11.0] --> V0111[v0.11.1 conditional patch] --> V0120[v0.12.0] --> V0130[v0.13.0]
+  V093 --> V094[v0.9.4] --> V095[v0.9.5] --> V096[v0.9.6] --> V097[v0.9.7] --> V0100[v0.10.0] --> V0110[v0.11.0] --> V0111[v0.11.1 conditional patch] --> V0112[v0.11.2] --> V0120[v0.12.0] --> V0130[v0.13.0]
   V0130 --> V0140[v0.14.0] --> V0150[v0.15.0] --> V0160[v0.16.0] --> V0170[v0.17.0]
   V0170 --> V100[v1.0.0] --> V110[v1.1.0] --> V120[v1.2.0] --> V130[v1.3.0] --> V140[v1.4.0]
   V100 -. deferred .-> PT[Post-v1 / version TBD manual pentest]
@@ -1871,6 +1871,29 @@ Dependencies and exclusions:
 
 * Coordinated producer reservation: Kit v1.16.1 / KIT-FACTS-02. If Kit alone needs correction, qualify consumer dependency migration rather than invent consumer changes. If only Lab needs correction, retain the already qualified producer. If current behavior is sufficient, close the obligation with evidence rather than force a patch. Producer-first publication requires old-reader compatibility; otherwise qualify a dual reader before enabling the new writer. See [coordinated roadmap](https://github.com/dailephd/my-dev-kit/blob/main/docs/ECOSYSTEM_COORDINATED_ROADMAP.md#714-coordinated-source-evidence-corrective-patch--2026-11-25).
 * Preserve v0.12.0 LAB-WEBSEC-01 and later assurance milestones, the v0.19.0 binary/context and Python relative-import allocation, and release-unallocated LAB-A11Y-01. General runtime/build-dependent resolution remains deferred. No target execution or source rewrite, parallel evidence pipeline, version bump, release preparation, merge, tag or publication is authorized by this planning entry.
+
+### v0.11.2 — supplemental source-evidence qualification (LAB-FACTS-03)
+
+Status: **Final release-document state.**
+
+* Admit exact published Kit v1.16.5 with configured-candidate destination validation, and qualify the installed package and historical producer compatibility.
+* Acquire supplemental proofs with bounded recovery, independent validation and current-premise revalidation. Normalize predicate-specific evidence and honor consumer applicability and independent ordinary evidence.
+* Qualify dead-code candidate exclusions, test-rot observations and scoped declarations. Preserve independent findings and unresolved mandatory domains.
+* Attribute and reconcile obligations in the native result, then project coverage metrics through the existing JSON and text reports.
+* Measure historical remediation with separate target certification and qualify the current prospective reader and differential verification without rewriting historical evidence.
+
+The corrective scope adds exact local producer admission, independent configured candidate-family validation, and open bounds for physical competitors outside selection. The installed pair passed implementation qualification. P03 activation requires the corrected independent reader. The completed local-pair self-audit retained native exit 2 for mandatory incomplete coverage. The scope also includes the Vite 7.3.8 override and isolated hosted Kit 1.16.1 historical provisioning.
+
+See the [coordinated roadmap](https://github.com/dailephd/my-dev-kit/blob/main/docs/ECOSYSTEM_COORDINATED_ROADMAP.md) and [implementation outcomes](CURRENT_STATE.md#v0112--lab-facts-03). LAB-WEBSEC-01, later assurance milestones, v0.19.0 binary/context and Python relative imports, and release-unallocated LAB-A11Y-01 retain their existing allocations.
+
+The implementation also qualifies exact distribution and installed-runtime admission, the independently owned historical FACTS02 compatibility copy, bounded runtime-destination evidence for test rot, and authenticated non-text Android data-specimen applicability. The [coordinated workflow](WORKFLOWS.md#coordinated-facts03-corrective-verification) describes verification.
+
+Release-unallocated FACTS03 follow-up remains bounded to the following evidence needs.
+
+- D01. Qualify the requested package export entry and applicable conditions independently. A previous audit identified 580 Vitest records affected by rejecting an unrelated wildcard export.
+- D02. Qualify compiler and declaration-domain evidence for built-ins. A previous audit identified 1,793 unresolved compiler-route records, including 1,790 value-bearing and three type-only records, plus 34 related P03 built-in expression records. Compiler-inclusive reverse-reference obligations remain.
+- D03. Preserve exact source bytes across mixed physical delimiters. The earlier L1 audit reported 84 additional gaps involving `tests/audits/kitSourceEvidence.test.ts` and `tests/audits/kitSourceScopeAndApplicability.test.ts`. Display-range normalization and weakening byte authentication cannot supply the missing bytes.
+- D04. Assess smaller route and applicability groups individually and preserve their unsupported, unavailable or unresolved status wherever required.
 
 ### v0.12.0 — local web-application security assurance (LAB-WEBSEC-01)
 

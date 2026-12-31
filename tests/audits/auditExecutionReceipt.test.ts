@@ -5,7 +5,8 @@ import { syncBuiltinESMExports } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { collectKitSourceFacts, QUALIFIED_B3_P1_KIT, QUALIFIED_B5_P1_R7A_KIT, QUALIFIED_PUBLISHED_KIT } from "../../src/audits/core/kitSourceProvider.js";
+import { collectKitSourceFacts, FACTS03_C4_FINAL_IMPLEMENTATION_KIT, FACTS03_LOCAL_CORRECTION_KIT,
+  QUALIFIED_CURRENT_PUBLISHED_KIT, QUALIFIED_B3_P1_KIT, QUALIFIED_B5_P1_R7A_KIT, QUALIFIED_PUBLISHED_KIT } from "../../src/audits/core/kitSourceProvider.js";
 import { reserveAuditExecution, verifyAuditExecutionReceipts } from "../../src/audits/core/auditExecutionReceipt.js";
 import { scanProjectInventory } from "../../src/audits/core/projectInventory.js";
 import { runAuditCommandFromArgs } from "../../src/commands/runAuditCommand.js";
@@ -424,4 +425,39 @@ describe("internal audit receipt journal", () => {
     expect(jsonReport(reports).schemaVersion).toBe(jsonReport(legacyReports).schemaVersion);
     expect(fs.readFileSync(path.join(target, "tests/spec.test.mjs"), "utf8")).toBe('test.only("independent", () => {});\n');
   }, 30_000);
+});
+
+it.skipIf(process.env.LAB_FACTS03_LOCAL_PAIR !== "1")("records observed local distribution and default published runtime separately", async () => {
+  const archive = process.env.LAB_FACTS03_LOCAL_ARCHIVE!;
+  const installation = process.env.LAB_FACTS03_LOCAL_PACKAGE_ROOT!;
+  const expectedLocalDistribution = process.env.LAB_FACTS03_FINAL_PAIR === "1"
+    ? FACTS03_C4_FINAL_IMPLEMENTATION_KIT : FACTS03_LOCAL_CORRECTION_KIT;
+  for (const local of [false, true]) {
+    const { workspace, root, argv } = fixture();
+    const pair = local ? ["--kit-archive", archive, "--kit-package-root", installation] : [];
+    await runAuditCommandFromArgs([...argv, ...pair], { evidenceWorkspace: workspace });
+    const [directory] = executions(root);
+    const verified = verifyAuditExecutionReceipts(directory!);
+    const { evidence } = JSON.parse(verified.read("kit-package").toString("utf8"));
+    expect(evidence.facts03Admission).toMatchObject({
+      distribution: {
+        distributionId: local ? expectedLocalDistribution.distributionId : QUALIFIED_CURRENT_PUBLISHED_KIT.distributionId,
+        archiveSha256: local ? expectedLocalDistribution.archiveSha256 : QUALIFIED_CURRENT_PUBLISHED_KIT.archiveSha256,
+      },
+      runtime: { runtimeProfileId: local ? expectedLocalDistribution.runtimeProfileId : QUALIFIED_CURRENT_PUBLISHED_KIT.runtimeProfileId },
+      archiveObserved: local,
+      memberScope: local ? "archive-members" : "runtime-members",
+    });
+    if (local) expect(evidence.archive.sha256).toBe(evidence.facts03Admission.distribution.archiveSha256);
+    else expect(evidence.archive).toBeNull();
+  }
+}, 120000);
+
+it.each(["--kit-archive", "--kit-package-root"])("rejects the unpaired %s option with native exit 2", async flag => {
+  const { workspace, root, argv } = fixture();
+  const exitCode = await runAuditCommandFromArgs([...argv, flag, workspace], { evidenceWorkspace: workspace });
+  expect(exitCode).toBe(2);
+  const [directory] = executions(root);
+  expect(load(directory!, "failure").evidence).toMatchObject({ exitCode: 2 });
+  expect(fs.existsSync(path.join(directory!, "kit-package.json"))).toBe(false);
 });

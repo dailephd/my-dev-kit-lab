@@ -976,3 +976,34 @@ No matched paid Codex/Claude smoke was authorized. Observed invalid-output-rate 
 The historical SW-123 checkpoint recorded the partial-source-evidence compatibility correction in a local checkout.
 
 Its source baseline is published v0.10.0. Qualified partial imports retain diagnostics; independent qualified checks continue, unsupported absence/dead-code conclusions remain unavailable, and mandatory incomplete coverage returns exit 2 even with `--fail-on none`. That checkpoint used package metadata 0.10.0 and reserved a prospective patch version. Historical Kit provenance remains a separate mandatory protected gate. Coverage records describe unavailable predicates, not confirmed defects or a scientific score; complete inventory does not imply complete semantic coverage. See [current state](CURRENT_STATE.md#partial-source-evidence-compatibility-correction).
+
+## LAB-FACTS-03 audit predicate-coverage metrics
+
+An authenticated, non-text Android data specimen contributes a nonmandatory `NOT_APPLICABLE` content record. It does not increase mandatory qualification or mandatory gap counts. Applicable text keeps its command predicates, and unavailable byte authentication does not establish non-applicability. A qualified runtime-destination record accounts for the applicable test-rot predicate only. Compiler-inclusive selected-target bounds and dead-code obligations retain their own coverage. This interpretation uses the existing M01–M18 definitions, record and obligation identities, outer report schema 1.0 and nested `summary.predicateCoverage` schema 1.0.0.
+
+These project-defined measurements describe reconciled audit evidence. `reconcileAuditCoverage` in `src/audits/core/auditCoverage.ts` owns the projection under `summary.predicateCoverage`. See the [report contract and identity formulas](ARCHITECTURE.md#nested-audit-predicate-coverage-report) and the [Kit v1.16.4 evidence contracts](https://github.com/dailephd/my-dev-kit/blob/v1.16.4/docs/CONTRACTS.md). With the Kit 1.16.5 configured-candidate profile, a physically present competitor outside selection leaves the selected destination bound open while independently qualified positive evidence can still count. The measurements do not estimate detector precision, recall, accuracy or release readiness.
+
+In the table, **records** means projected native inputs, including repeats. **Mandatory gaps** are mandatory records with status UNAVAILABLE or UNDETERMINED. Grouped display rows can share a coverage record ID. Their `nativeRecordCount` preserves multiplicity. Unless marked as a top-level projection key, fields live in `metrics`.
+
+| ID | Public field | Unit and formula | Interpretation and limits |
+| --- | --- | --- | --- |
+| M01 | `nativeCoverageRecordCount` | Number of native records. | Includes repeated observations. |
+| M02 | `mandatoryCoverageRecordCount` | Number of records marked mandatory. | Includes mandatory records with non-applicable dispositions. |
+| M03 | `mandatoryCoverageByDisposition` | Count mandatory records by QUALIFIED, FINDING_SUPPORTED, UNAVAILABLE, UNDETERMINED and NOT_APPLICABLE, with unexpected values counted separately. | Shows the observed status partition. |
+| M04 | `mandatoryGapRecordCount` | Number of mandatory gaps. | Multiple records can concern one obligation. |
+| M05 | `recordedMandatoryQualificationRate` | Numerator is mandatory QUALIFIED plus FINDING_SUPPORTED. Denominator is that numerator plus mandatory gaps. | Excludes non-applicable and unrecognized dispositions. Zero denominator is not-applicable, or unavailable when it also has unrecognized dispositions. |
+| M06 | `attributableObligationCount` | Number of distinct non-null obligation IDs, with the number of records without an ID reported separately. | Scoped to the report's identity context. |
+| M07 | `attributableMandatoryGapObligationCount` | Number of distinct obligations with at least one mandatory gap. | Mixed dispositions do not erase a gap. |
+| M08 | `uniqueAuthenticatedFactCount` | Count unique context, origin and fact-ID tuples from exact fact and expression subjects and related facts. | Nonempty input requires authenticated context. Records without evidence provenance do not supply facts. |
+| M09 | `sharedCrossDetectorFactCount` | Count M08 identities used by at least two distinct detector IDs. | Same context requirement as M08. Repeated use by one detector is insufficient. |
+| M10 | `affectedCandidateCount` | Union of attributed candidate paths from records with candidate impact. | Reports unknown record count and completeness. An incomplete nonempty path set gives a lower bound. Incomplete attribution with no known paths yields unavailable. |
+| M11 | `exactAttributionRate` | Numerator is mandatory gap records with EXACT_SUBJECT attribution. Denominator is all mandatory gap records. | Attribution resolution, with not-applicable for zero gaps. |
+| M12 | `coverageByDetector` (projection) | M01–M05 grouped by detector ID, including configured detectors with no records. | Counts describe the selected detector lane. |
+| M13 | `coverageByEvidenceProfile` (projection) | M01–M05 per profile membership, with unknown for records lacking a profile. | Membership overlaps. Group totals cannot be added as distinct records. |
+| M14 | `coverageByReason` (projection) | Mandatory gap records counted by canonical structured reason class. | Counts are evidence gaps, independent of issue severity. |
+| M15 | `unattributedCoverageRecordCount` | Count of native records with null obligation ID. | Includes records with some attribution that cannot construct a semantic obligation identity. |
+| M16 | `originFileCount` | Distinct attributed origin paths for all records and separately for mandatory gaps. | Counts origins with attribution only. |
+| M17 | `actualFindingCount` | Count supplied from actual audit findings. | Available independently of coverage inputs. |
+| M18 | `coverageCompletenessStatus` (projection) | UNAVAILABLE when native records are missing, INCOMPLETE when a mandatory gap exists, UNAVAILABLE for otherwise unexpected mandatory dispositions, NOT_APPLICABLE when no applicable mandatory records remain, and COMPLETE otherwise. | A categorical outcome. |
+
+Available counts can equal zero. Missing records yield unavailable coverage metrics with null counts where the field has a count value. Ratios carry numerator, denominator, rate and reason. Missing inputs yield null numerator, denominator and rate. Zero applicable denominator yields null rate even when numerator and denominator are measured. An available ratio with a nonzero denominator can equal zero.

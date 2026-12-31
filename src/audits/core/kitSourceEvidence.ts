@@ -1,6 +1,10 @@
+import type { AdmittedKitProducer } from "./kitProducerAdmission.js";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import path from "node:path";
 import { createHash } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
+import { packageScopeFromPremises, validateFacts03Structure, type Facts03Proof } from "./kitFacts03Structure.js";
+import type { Facts03Acquisition, Facts03SupplementRequest, Facts03SupplementSelection } from "./kitSourceProvider.js";
 import { splitLines } from "./textLines.js";
 import type { DeclarationFact, ImportFact, SourceFileFacts } from "./sourceFacts.js";
 
@@ -283,7 +287,7 @@ const SOURCE_REFERENCE_KEYS = [
   "premiseRefs", "reasonCode",
 ] as const;
 
-function closedReferenceObject(raw: unknown, keys: readonly string[], label: string): JsonObject {
+export function closedReferenceObject(raw: unknown, keys: readonly string[], label: string): JsonObject {
   const object = asObject(raw, label, "artifact-invalid");
   if (Object.keys(object).length !== keys.length || keys.some(key => !Object.hasOwn(object, key))) {
     fail("artifact-invalid", `${label} has unexpected or missing fields.`);
@@ -291,10 +295,10 @@ function closedReferenceObject(raw: unknown, keys: readonly string[], label: str
   return object;
 }
 
-function referencePath(raw: unknown): string {
-  const value = validateKitRelativePath(raw, "source reference path");
+export function referencePath(raw: unknown, label = "source reference path", platform = process.platform): string {
+  const value = validateKitRelativePath(raw, label);
   if (Buffer.byteLength(value, "utf8") > 4096 || Buffer.from(value).toString("utf8") !== value || /[\x00-\x1f]/.test(value) ||
-      (process.platform === "win32" && value.split("/").some(segment =>
+      (platform === "win32" && value.split("/").some(segment =>
         /[<>:"|?*]|[ .]$/.test(segment) ||
         /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(segment)))) {
     fail("path-invalid", "Invalid source reference path identity.");
@@ -302,18 +306,20 @@ function referencePath(raw: unknown): string {
   return value;
 }
 
-function validateSourceReferencePremises(raw: unknown, selected: ReadonlyMap<string, KitFileRecord>) {
+export function validateSourceReferencePremises(
+  raw: unknown, selected: ReadonlyMap<string, KitFileRecord>, platform: "win32" | "posix" = process.platform === "win32" ? "win32" : "posix",
+) {
   if (!Array.isArray(raw) || raw.length > 1024) fail("artifact-invalid", "Invalid source reference premise budget.");
   const byPhysicalPath = new Map<string, KitSourceReferencePremise>();
   const candidates = new Map<string, KitSourceReferencePremise>();
-  const fold = (name: string) => process.platform === "win32" ? name.toLowerCase() : name;
+  const fold = (name: string) => platform === "win32" ? name.toLowerCase() : name;
   const selectedIdentities = new Map([...selected.keys()].map(filePath => [fold(filePath), filePath]));
   let previous = "";
   const premiseRefs = raw.map((rawPremise): KitSourceReferencePremise => {
     const p = closedReferenceObject(rawPremise, ["role", "path", "state", "contentSha256"], "source reference premise");
     const role = oneOf(p.role, ["config", "package-metadata", "candidate", "path"] as const, "premise role", "artifact-invalid");
     const state = oneOf(p.state, ["absent", "file", "directory"] as const, "premise state", "artifact-invalid");
-    const filePath = referencePath(p.path);
+    const filePath = referencePath(p.path, "source reference premise path", platform === "win32" ? "win32" : "linux");
     const contentSha256 = p.contentSha256;
     if (state === "file" ? typeof contentSha256 !== "string" || !SHA256_PATTERN.test(contentSha256) : contentSha256 !== null) {
       fail("artifact-invalid", "Invalid source reference premise hash.");
@@ -431,6 +437,7 @@ export function validateKitDirectExternalReference(
 
 export function validateKitOrdinarySourceReference(
   raw: unknown, proof: KitImportProof, evidence: KitSourceEvidence, fact: KitFact,
+  platform: "win32" | "posix" = process.platform === "win32" ? "win32" : "posix",
 ): KitOrdinarySourceReference {
   const r = closedReferenceObject(raw, SOURCE_REFERENCE_KEYS, "source reference proof");
   const origin = evidence.fileEvidence.get(fact.span.path);
@@ -439,7 +446,7 @@ export function validateKitOrdinarySourceReference(
   if (evidence.artifactSchemaVersion !== "1.2.0" || proof.schemaVersion !== "1.1.0" ||
       r.schemaVersion !== "1.0.0" || r.profile !== "js-ts-selected-source-reference-v1" ||
       r.pathIdentityProfile !== "selected-source-path-v1" ||
-      r.resolutionPlatform !== (process.platform === "win32" ? "win32" : "posix")) {
+      r.resolutionPlatform !== platform) {
     fail("schema-mismatch", "Unqualified ordinary source reference protocol.");
   }
   if (!origin || !["typescript", "javascript"].includes(origin.record.language) ||
@@ -466,7 +473,7 @@ export function validateKitOrdinarySourceReference(
     fail("artifact-invalid", "Source reference proof exceeds the serialized byte budget.");
   }
 
-  const { premiseRefs, candidates } = validateSourceReferencePremises(r.premiseRefs, selected);
+  const { premiseRefs, candidates } = validateSourceReferencePremises(r.premiseRefs, selected, platform);
 
   if (!r.candidateEnumerationComplete) {
     if (r.candidateDomain !== null || r.qualifiedReference !== null || typeof r.reasonCode !== "string" || !r.reasonCode.trim()) {
@@ -581,7 +588,7 @@ export type KitSourceSpan = {
   endColumn: number | null;
 };
 
-type KitExactSpan = KitSourceSpan & { startColumn: number; endLine: number; endColumn: number };
+export type KitExactSpan = KitSourceSpan & { startColumn: number; endLine: number; endColumn: number };
 const TEST_MODIFIER_REASONS = [
   "UNQUALIFIED_RUNNER_BINDING", "UNQUALIFIED_WRAPPER_REFERENCE", "UNSUPPORTED_MODIFIER_FORM",
   "UNRESOLVED_BINDING_USE", "INCOMPLETE_SOURCE_ANALYSIS", "PROOF_BUDGET_EXCEEDED",
@@ -1333,13 +1340,13 @@ function compareSpanEnd(a: KitExactSpan, b: KitExactSpan): number {
   return comparePosition(a.endLine, a.endColumn, b.endLine, b.endColumn);
 }
 
-function spanContains(outer: KitSourceSpan, inner: KitExactSpan, strictStart: boolean): boolean {
+export function spanContains(outer: KitSourceSpan, inner: KitExactSpan, strictStart: boolean): boolean {
   return outer.path === inner.path && outer.startColumn !== null && outer.endLine !== null && outer.endColumn !== null &&
     compareSpanStart(outer, inner) <= (strictStart ? -1 : 0) &&
     comparePosition(outer.endLine, outer.endColumn, inner.endLine, inner.endColumn) >= 0;
 }
 
-function modifierSpan(raw: unknown, file: KitFileRecord, lines: readonly string[]): KitExactSpan {
+export function modifierSpan(raw: unknown, file: KitFileRecord, lines: readonly string[]): KitExactSpan {
   const label = "test modifier proof span";
   const s = closedReferenceObject(raw, ["path", "startLine", "startColumn", "endLine", "endColumn"], label);
   const span = {
@@ -1661,6 +1668,7 @@ export type KitPredicateQualification = "QUALIFIED_POSITIVE" | "QUALIFIED_NEGATI
 const predicateEvidence = new WeakMap<SourceFileFacts, {
   identity: string; declarations: Map<DeclarationFact, string>; negative: boolean; allDeclarations: string;
   imports: Map<ImportFact, string>; negativeImports: boolean; allImports: string;
+  snapshotId: string; selectionFingerprint: string; producer: string; facts03Subjects: readonly Facts03FactSubject[];
 }>();
 const predicateFileIdentity = (file: SourceFileFacts) => JSON.stringify({ path: file.relativePath,
   language: file.language, role: file.role, analyzerId: file.analyzerId, kit: file.kit });
@@ -1686,13 +1694,61 @@ export function registerKitDeclarationPredicateEvidence(file: SourceFileFacts, e
         fact.span.startLine === observed.provenance?.startLine &&
         ["complete", "partial"].includes(exact.record.capabilities.imports)) imports.set(observed, JSON.stringify(observed));
   }
+  const facts03Subjects: Facts03FactSubject[] = [];
+  if (file.language === "javascript" || file.language === "typescript") {
+    for (const fact of exact.facts) {
+      if (fact.extractionMethod !== "typescript-ast" || fact.span.path !== file.relativePath) continue;
+      if (fact.kind === "dynamic-import-expression" && fact.dynamicImport) {
+        facts03Subjects.push(Object.freeze({ kind: "expression", factId: fact.id }));
+      } else if ((fact.kind === "import" || fact.kind === "export" && fact.exportOrigin === "re-export") &&
+          fact.sourceSpecifier) {
+        facts03Subjects.push(Object.freeze({ kind: "reference", factId: fact.id, specifier: fact.sourceSpecifier }));
+      }
+    }
+  }
   predicateEvidence.set(file, { identity: predicateFileIdentity(file), declarations, imports,
+    snapshotId: evidence.snapshotId, selectionFingerprint: evidence.source.selectionFingerprint,
+    producer: JSON.stringify([evidence.producer.packageName, evidence.producer.packageVersion,
+      evidence.artifactSchemaVersion, evidence.extractorRevision]),
+    facts03Subjects: Object.freeze(facts03Subjects),
     // This proves the declaration-name domain only. A qualified-identity
     // predicate must separately account for observed names lacking identity.
     negative: exact.record.capabilities.declarations === "complete",
     negativeImports: exact.record.capabilities.imports === "complete",
     allImports: JSON.stringify(file.imports),
     allDeclarations: JSON.stringify(file.declarations) });
+}
+
+export type Facts03FactSubject =
+  | { readonly kind: "reference"; readonly factId: string; readonly specifier: string }
+  | { readonly kind: "expression"; readonly factId: string };
+
+export function facts03FactSubjects(file: SourceFileFacts): readonly Facts03FactSubject[] {
+  const trusted = predicateEvidence.get(file);
+  return trusted?.identity === predicateFileIdentity(file) ? trusted.facts03Subjects : [];
+}
+
+/** Shared authentication for the caller's exact legacy candidates, independent of kind policy. */
+export function authenticateKitDeclarationCandidates(
+  file: SourceFileFacts, candidates: readonly DeclarationFact[],
+  request: Readonly<Facts03SupplementRequest>,
+  scope: { readonly originFile: string; readonly originContentSha256: string },
+): { readonly matchesScope: boolean; readonly authenticated: ReadonlySet<DeclarationFact>; readonly ordinaryComplete: boolean } {
+  const trusted = predicateEvidence.get(file);
+  if (!trusted || trusted.identity !== predicateFileIdentity(file)) {
+    return { matchesScope: false, authenticated: new Set(), ordinaryComplete: false };
+  }
+  const current = new Set(file.declarations);
+  const authenticated = new Set(candidates.filter(declaration => current.has(declaration) &&
+    trusted.declarations.get(declaration) === JSON.stringify(declaration)));
+  return {
+    matchesScope: request.snapshotId === trusted.snapshotId && request.selectionFingerprint === trusted.selectionFingerprint &&
+      trusted.producer === JSON.stringify([request.producer.packageName, request.producer.packageVersion,
+        request.producer.artifactSchemaVersion, request.producer.extractorRevision]) &&
+      scope.originFile === file.relativePath && scope.originContentSha256 === file.kit?.contentSha256,
+    authenticated,
+    ordinaryComplete: trusted.negative && trusted.allDeclarations === JSON.stringify(file.declarations),
+  };
 }
 
 export function qualifyKitDeclarationPredicate(file: SourceFileFacts, declaration?: DeclarationFact): KitPredicateQualification {
@@ -1974,7 +2030,7 @@ export function validateKitImportDomain(
       fail("artifact-invalid", "Expression reference premises differ from the authenticated alternative.");
     }
     const premises = validateSourceReferencePremises(witness.resolutionPremiseRefs, selected);
-    const domain = new Set(alternative.paths.map(referencePath));
+    const domain = new Set(alternative.paths.map(candidate => referencePath(candidate)));
     for (const candidate of domain) {
       if (premises.candidates.get(candidate)?.state !== (candidate === target ? "file" : "absent")) {
         fail("artifact-invalid", "Expression reference lacks authenticated candidate states.");
@@ -2044,4 +2100,440 @@ export function validateKitByteOccurrence(raw: unknown, evidence: KitSourceEvide
     return { startByte: m.startByte, endByteExclusive: m.endByteExclusive };
   });
   return { complete: r.complete === true, matchCount: r.matchCount, matches };
+}
+
+
+export type { Facts03Proof } from "./kitFacts03Structure.js";
+
+export type Facts03ValidationContext = {
+  /** Admission and the expected request are established by the reader before inspecting the response. */
+  readonly admittedProducer: Facts03SupplementRequest["producer"] | undefined;
+  readonly admission?: AdmittedKitProducer;
+  readonly selection: Facts03SupplementSelection;
+  readonly evidence: KitSourceEvidence;
+  readonly resolutionPlatform: "win32" | "posix";
+  readonly nodeVersion: string;
+  readonly readCurrentSource: (file: KitFileRecord) => Uint8Array;
+  readonly verifyCurrentPremises: (
+    premises: readonly KitSourceReferencePremise[],
+    inspectFile: (filePath: string, bytes: Uint8Array) => void,
+  ) => void;
+};
+
+type DeepReadonlyFacts03<T> = T extends object ? { readonly [Key in keyof T]: DeepReadonlyFacts03<T[Key]> } : T;
+export type ValidatedFacts03Proof = DeepReadonlyFacts03<Facts03Proof>;
+export type ValidatedFacts03Acquisition = {
+  readonly status: "VALIDATED";
+  readonly request: Readonly<Facts03SupplementRequest>;
+  readonly value: ValidatedFacts03Proof;
+};
+
+export type Facts03ValidationResult = ValidatedFacts03Acquisition
+  | Extract<Facts03Acquisition, { status: "UNAVAILABLE" }>
+  | {
+      readonly status: "UNAVAILABLE";
+      readonly reason: "stale-evidence" | "capability-insufficient";
+      readonly request: Readonly<Facts03SupplementRequest>;
+      readonly detail: string;
+    };
+
+// The retained ordinary envelope is private to C03. The immutable result carries
+// its own receipt in memory and can be checked against a different live reader context.
+const facts03Ordinary = new WeakMap<ValidatedFacts03Acquisition, {
+  ordinary: unknown;
+  admission?: AdmittedKitProducer;
+}>();
+
+export function isValidatedFacts03Acquisition(value: ValidatedFacts03Acquisition): boolean {
+  return facts03Ordinary.has(value);
+}
+
+function freezeFacts03<T>(value: T): T {
+  if (value !== null && typeof value === "object") {
+    for (const child of Object.values(value)) freezeFacts03(child);
+    Object.freeze(value);
+  }
+  return value;
+}
+
+function facts03ExpectedRequest(context: Facts03ValidationContext): Facts03SupplementRequest {
+  const { selection, evidence, admittedProducer } = context;
+  if (!admittedProducer || (context.admission &&
+      (context.admission.distribution.distributionId !== admittedProducer.distributionId ||
+        context.admission.distribution.archiveSha256 !== admittedProducer.archiveSha256 ||
+        context.admission.runtime.runtimeProfileId !== admittedProducer.runtimeProfileId)) ||
+      !isDeepStrictEqual(evidence.producer, {
+    packageName: admittedProducer.packageName, packageVersion: admittedProducer.packageVersion,
+  }) || evidence.artifactSchemaVersion !== admittedProducer.artifactSchemaVersion ||
+      evidence.extractorRevision !== admittedProducer.extractorRevision) {
+    fail("package-identity", "FACTS03 requires the reader's admitted producer and artifact.");
+  }
+  const identity = { producer: admittedProducer, snapshotId: evidence.snapshotId,
+    selectionFingerprint: evidence.source.selectionFingerprint };
+  if ("path" in selection) return { ...identity, ...selection, selector: "audit-file", page: 0 };
+  if (selection.member === "destinationDomainProof") {
+    return { ...identity, member: selection.member, factId: selection.factId, selector: "audit-import-domain" };
+  }
+  return { ...identity, ...selection, member: selection.member, selector: "audit-import-target" };
+}
+
+function assertFacts03Request(request: Facts03SupplementRequest, expected: Facts03SupplementRequest): void {
+  if (request.snapshotId !== expected.snapshotId || request.selectionFingerprint !== expected.selectionFingerprint) {
+    fail("snapshot-mismatch", "FACTS03 request no longer matches the authenticated snapshot and selection.");
+  }
+  if (!isDeepStrictEqual(request.producer, expected.producer)) {
+    fail("package-identity", "FACTS03 request producer differs from the admitted producer.");
+  }
+  if (!isDeepStrictEqual(request, expected)) fail("invalid-request", "FACTS03 request differs from the expected profile or subject.");
+}
+
+function facts03Origin(request: Facts03SupplementRequest, ordinary: unknown, evidence: KitSourceEvidence) {
+  const envelope = asObject(ordinary, "FACTS03 ordinary response", "artifact-invalid");
+  if (request.selector === "audit-file") {
+    const origin = evidence.inventory.find(file => file.path === request.path);
+    if (!origin) fail("invalid-request", "FACTS03 file subject is outside the authenticated inventory.");
+    if (envelope.schemaVersion !== evidence.artifactSchemaVersion) fail("schema-mismatch", "FACTS03 page schema mismatch.");
+    const page = validateFactPage(ordinary, { snapshotId: evidence.snapshotId, path: origin.path, pageIndex: 0 });
+    crossValidateFileRecord(origin, page.file);
+    const imported = evidence.fileEvidence.get(origin.path);
+    if (!imported && request.member === "declarationCompletenessProof") {
+      fail("capability-insufficient", "FACTS03 declarations require all authenticated origin fact pages.");
+    }
+    if (imported && (imported.facts.length !== page.totalItems ||
+        !isDeepStrictEqual(page.facts, imported.facts.slice(0, KIT_FACT_PAGE_SIZE)))) {
+      fail("page-invalid", "FACTS03 first page disagrees with the authenticated facts.");
+    }
+    if (request.member === "declarationCompletenessProof" && page.status !== "found") {
+      fail("page-invalid", "FACTS03 declarations require a found origin page.");
+    }
+    return { origin, page, fact: undefined, importProof: undefined };
+  }
+  const facts = [...evidence.fileEvidence.values()].flatMap(file => file.facts.filter(fact => fact.id === request.factId));
+  const fact = facts[0];
+  if (facts.length !== 1 || !fact) fail("invalid-request", "FACTS03 request requires one authenticated fact.");
+  const origin = evidence.inventory.find(file => file.path === fact.span.path);
+  if (!origin) fail("artifact-invalid", "FACTS03 fact has no authenticated selected origin.");
+  if (request.selector === "audit-import-domain") validateKitImportDomain(ordinary, evidence, fact);
+  const importProof = request.selector === "audit-import-target"
+    ? validateKitImportProof(ordinary, { snapshotId: evidence.snapshotId, fact, evidence }) : undefined;
+  return { origin, fact, page: undefined, importProof };
+}
+
+function assertFacts03Current(
+  value: Facts03Proof, origin: KitFileRecord, context: Facts03ValidationContext,
+): void {
+  const selected = new Map(context.evidence.inventory.map(file => [file.path, file]));
+  const sources = new Map<string, string[]>();
+  const premises = new Map<string, KitSourceReferencePremise>();
+  const expectedSizes = new Map<string, number>();
+  const manifests = new Map<string, { name: string | null; version: string | null }>();
+  const moduleScopes = new Set<string>();
+  const isPowerShell = value.member === "powerShellReferenceOriginProof";
+  function currentSource(file: KitFileRecord): string[] {
+    const prior = sources.get(file.path);
+    if (prior) return prior;
+    if (!file.contentSha256) {
+      fail("capability-insufficient", "FACTS03 source bytes are unavailable within the source limit: " + file.path);
+    }
+    const bytes = context.readCurrentSource(file);
+    if (bytes.length !== file.sizeBytes || sha256Hex(bytes) !== file.contentSha256) {
+      fail("stale-evidence", "FACTS03 selected file bytes changed: " + file.path);
+    }
+    let text = Buffer.from(bytes).toString("utf8");
+    const validUtf8 = Buffer.from(text, "utf8").equals(Buffer.from(bytes));
+    if (isPowerShell) {
+      const actualEncoding = !validUtf8 ? "unsupported" : text.startsWith("\uFEFF") ? "utf8-bom" : "utf8";
+      if (value.proof.encoding !== "unknown" && value.proof.encoding !== actualEncoding) {
+        fail("artifact-invalid", "FACTS03 PowerShell encoding disagrees with the authenticated bytes.");
+      }
+      text = text.replace(/^\uFEFF/, "");
+      const preflight = text.normalize("NFKC").replace(/[\s\x60]/gu, "");
+      const forbidden = /[\u0000\uFEFF]/u.test(text) ||
+        /\[|using|requires|configuration|import-dscresource|workflow|inlinescript|class|enum/iu.test(preflight);
+      if (value.proof.parser !== null && forbidden) fail("artifact-invalid", "FACTS03 PowerShell source is outside the native parser profile.");
+    } else if (!validUtf8) {
+      fail("capability-insufficient", "FACTS03 source coordinates require UTF-8 bytes.");
+    }
+    const lines = splitLines(text.replace(isPowerShell ? /\r(?!\n)/g : /\r(?!\n)|[\u2028\u2029]/g, "\n"));
+    sources.set(file.path, lines);
+    return lines;
+  }
+
+  function spanText(raw: KitSourceSpan): string {
+    const file = selected.get(raw.path);
+    if (!file) fail("artifact-invalid", "FACTS03 span is outside the selected inventory.");
+    const lines = currentSource(file);
+    const span = modifierSpan(raw, file, lines);
+    const part = lines.slice(span.startLine - 1, span.endLine);
+    part[part.length - 1] = part[part.length - 1]!.slice(0, span.endColumn);
+    part[0] = part[0]!.slice(span.startColumn);
+    return part.join("\n");
+  }
+
+  const withoutJsComments = (text: string) => text.replace(/\/\*[^]*?\*\/|\/\/[^\n]*/g, " ");
+  const identifierText = (text: string) => text.replace(/\\u(\p{ASCII_Hex_Digit}{4}|\{\p{ASCII_Hex_Digit}{1,6}\})/gu,
+    (raw, digits: string) => {
+      const codePoint = Number.parseInt(digits.replace(/[{}]/g, ""), 16);
+      return codePoint <= 0x10ffff ? String.fromCodePoint(codePoint) : raw;
+    });
+  const bindingText = (span: KitSourceSpan) => {
+    const text = spanText(span);
+    return identifierText(/^["'][^]*["']$/.test(text) ? text.slice(1, -1) : text);
+  };
+
+  function assertNamedTransition(enclosing: KitSourceSpan, binding: KitExactSpan, expectedInput: string) {
+    const prefix = enclosing.startLine === binding.startLine && enclosing.startColumn === binding.startColumn ? "" :
+      spanText({ ...enclosing, endLine: binding.startLine, endColumn: binding.startColumn });
+    const normalized = identifierText(withoutJsComments(prefix));
+    const startOfMember = Math.max(normalized.lastIndexOf("{"), normalized.lastIndexOf(","));
+    const member = normalized.slice(startOfMember + 1).trim();
+    const aliased = /^(.*?)\s+as$/u.exec(member);
+    if (aliased) {
+      const imported = aliased[1]!.trim().replace(/^(["'])([^]*)\1$/u, "$2");
+      if (identifierText(imported) === expectedInput) return;
+    } else if (member === "" && bindingText(binding) === expectedInput) {
+      return;
+    }
+    fail("artifact-invalid", "FACTS03 transition names disagree with the authenticated import or export extent.");
+  }
+
+  function addPremises(refs: readonly KitSourceReferencePremise[]) {
+    for (const ref of refs) {
+      const key = ref.role + "\0" + ref.path;
+      const prior = premises.get(key);
+      if (prior && !isDeepStrictEqual(prior, ref)) fail("artifact-invalid", "FACTS03 contains contradictory filesystem premises.");
+      premises.set(key, ref);
+    }
+  }
+  function sizeOf(observation: { path: string; sizeBytes: number | null }) {
+    if (observation.sizeBytes === null) return;
+    const previous = expectedSizes.get(observation.path);
+    if (previous !== undefined && previous !== observation.sizeBytes) fail("artifact-invalid", "FACTS03 physical sizes contradict each other.");
+    expectedSizes.set(observation.path, observation.sizeBytes);
+  }
+  function packageManifest(route: { nodeVersion: string; packageRoot: string | null; packageName: string | null; packageVersion: string | null }) {
+    if (route.nodeVersion !== context.nodeVersion) fail("artifact-invalid", "FACTS03 package runtime differs from the admitted CLI runtime.");
+    if (route.packageRoot === null || route.packageName === null && route.packageVersion === null) return;
+    const path = route.packageRoot === "." ? "package.json" : route.packageRoot + "/package.json";
+    const previous = manifests.get(path);
+    if (previous && ((previous.name !== null && route.packageName !== null && previous.name !== route.packageName) ||
+        (previous.version !== null && route.packageVersion !== null && previous.version !== route.packageVersion))) {
+      fail("artifact-invalid", "FACTS03 package identities contradict each other.");
+    }
+    manifests.set(path, { name: route.packageName ?? previous?.name ?? null, version: route.packageVersion ?? previous?.version ?? null });
+  }
+
+  function addNodeNextScope(premises: readonly KitSourceReferencePremise[]) {
+    if (/\.m[jt]s$/.test(origin.path)) return;
+    const states = new Map(premises.map(ref => [ref.role + "\0" + ref.path, ref.state]));
+    const scope = packageScopeFromPremises(origin.path, states, "FACTS03 NodeNext");
+    if (!/\.[jt]sx?$/.test(origin.path) || !scope) {
+      fail("artifact-invalid", "FACTS03 NodeNext route has no qualified ESM origin.");
+    }
+    moduleScopes.add(scope);
+  }
+
+  currentSource(origin);
+  switch (value.member) {
+    case "packageReferenceProof": {
+      const source = spanText(value.proof.originSpan).replace(/\/\*[^]*?\*\/|\/\/[^\n]*/g, " ");
+      const typeKeyword = /^(?:import|export)\s+type\b/u.exec(source);
+      const next = typeKeyword && source.slice(typeKeyword[0].length).trimStart();
+      const typeOnly = next !== null && !/^(?:from\b|[,=;])/u.test(next);
+      if (typeOnly && value.proof.referenceKind === "value-bearing" || !typeOnly && value.proof.referenceKind === "type-only") {
+        fail("artifact-invalid", "FACTS03 package reference kind contradicts its authenticated occurrence.");
+      }
+      addPremises(value.proof.premiseRefs);
+      packageManifest(value.proof);
+      if (value.proof.resolutionMode === "nodenext-esm" && value.proof.routes.some(route => route.status === "qualified")) {
+        addNodeNextScope(value.proof.premiseRefs);
+      }
+      break;
+    }
+    case "resourceReferenceProof":
+      spanText(value.proof.originSpan);
+      addPremises(value.proof.premiseRefs);
+      value.proof.candidateObservations.forEach(sizeOf);
+      if (value.proof.resolutionMode === "nodenext-esm" && value.proof.candidateObservations.length) addNodeNextScope(value.proof.premiseRefs);
+      break;
+    case "destinationDomainProof":
+      spanText(value.proof.originSpan);
+      spanText(value.proof.operandSpan);
+      for (const premise of value.proof.operandPremiseRefs) spanText(premise.span);
+      for (const alternative of value.proof.alternatives) {
+        addPremises(alternative.resolutionPremiseRefs);
+        alternative.physicalEntries.forEach(sizeOf);
+        const route = alternative.routeEvidence;
+        if (route?.kind === "package") packageManifest(route);
+        if (route?.resolutionMode === "nodenext-esm" && (route.kind === "package"
+          ? route.routes.some(entry => entry.status === "qualified") : route.candidateObservations.length > 0)) {
+          addNodeNextScope(alternative.resolutionPremiseRefs);
+        }
+      }
+      break;
+    case "declarationCompletenessProof": {
+      const witnesses = new Set([...value.proof.executableDeclarations.witnessFactIds,
+        ...value.proof.exportedNamedDeclarations.witnessFactIds]);
+      for (const fact of context.evidence.fileEvidence.get(origin.path)!.facts) {
+        if (witnesses.has(fact.id)) spanText(fact.span);
+      }
+      for (const region of value.proof.regionObservations) spanText(region.span);
+      break;
+    }
+    case "testModifierChainProof":
+      for (const file of value.proof.participatingFiles) currentSource(selected.get(file.path)!);
+      for (const chain of value.proof.chains) {
+        const assertBinding = (binding: typeof chain.consumerBinding) => {
+          if (bindingText(binding.span) !== binding.name) fail("artifact-invalid", "FACTS03 binding span does not contain its identifier.");
+        };
+        assertBinding(chain.root.binding);
+        const rootFact = context.evidence.fileEvidence.get(chain.root.binding.path)!.facts.find(fact => fact.id === chain.root.importFactId)!;
+        spanText(rootFact.span);
+        assertNamedTransition(rootFact.span, chain.root.binding.span, chain.root.importedName);
+        for (const step of chain.transitions) {
+          assertBinding(step.fromBinding);
+          assertBinding(step.toBinding);
+          if (step.kind === "extend") {
+            const receiver = spanText(step.receiverSpan);
+            const tail = identifierText(withoutJsComments(spanText(step.initializerSpan).slice(receiver.length)));
+            if (identifierText(receiver) !== step.fromBinding.name || !/^\s*\.\s*extend\s*[<(]/u.test(tail)) {
+              fail("artifact-invalid", "FACTS03 extension receiver does not identify the source binding.");
+            }
+          } else {
+            const stepSpan = step.kind === "import" ? step.importSpan : step.exportSpan;
+            spanText(stepSpan);
+            if (step.kind !== "local-export" || !isDeepStrictEqual(step.toBinding.span, step.fromBinding.span)) {
+              assertNamedTransition(stepSpan, step.toBinding.span, step.fromBinding.name);
+            }
+            if (step.kind !== "local-export") addPremises(step.importTargetProof.sourceReferenceProof.premiseRefs);
+          }
+        }
+      }
+      for (const observation of value.proof.observations) {
+        const binding = value.proof.chains[observation.chainIndex]!.consumerBinding;
+        const callee = identifierText(withoutJsComments(spanText(observation.calleeSpan))).replace(/\s+/g, "");
+        if (callee !== binding.name + "." + observation.modifier || !spanText(observation.callSpan).endsWith(")")) {
+          fail("artifact-invalid", "FACTS03 modifier does not match the authenticated call and binding.");
+        }
+      }
+      break;
+    case "powerShellReferenceOriginProof":
+      addPremises(value.proof.premiseRefs);
+      for (const observation of value.proof.observations) {
+        const command = spanText(observation.commandSpan);
+        const operand = observation.operandSpan && spanText(observation.operandSpan);
+        if (operand !== null && observation.physicalState !== "indeterminate") {
+          const operator = observation.mechanism === "call-operator" ? "&" :
+            observation.mechanism === "dot-source" ? "." : null;
+          if (operator !== null && !command.startsWith(operator)) {
+            fail("artifact-invalid", "FACTS03 PowerShell invocation disagrees with its command span.");
+          }
+          if (observation.evaluationProfile === "literal" && observation.operand !== null) {
+            // Compare the exact extent for ordinary literal spellings. The admitted
+            // native parser provides the value for PowerShell escape syntax.
+            const single = /^['??]([^]*?)['??]$/u.exec(operand);
+            const double = /^["??]([^]*?)["??]$/u.exec(operand);
+            const spelling = single ? single[1]!.replace(/['??]{2}/gu, "'") : double ? double[1]! : operand;
+            const escaped = /\x60/.test(spelling) && !single;
+            const decoded = escaped ? spelling.replace(/\x60([^])/gu, (_raw, escapedCharacter: string) => {
+              const escapes: Record<string, string> = { "0": "\0", a: "\x07", b: "\b", f: "\f",
+                n: "\n", r: "\r", t: "\t", v: "\v", "\n": "" };
+              return escapes[escapedCharacter] ?? escapedCharacter;
+            }) : spelling;
+            if (decoded !== observation.operand) {
+              fail("artifact-invalid", "FACTS03 literal path disagrees with its authenticated operand extent.");
+            }
+          }
+        }
+        if (observation.target) sizeOf(observation.target);
+      }
+      break;
+  }
+  const ordered = [...premises.keys()].sort().map(key => premises.get(key)!);
+  const checked = validateSourceReferencePremises(ordered, selected, context.resolutionPlatform);
+  context.verifyCurrentPremises(checked.premiseRefs, (filePath, bytes) => {
+    if (expectedSizes.has(filePath) && expectedSizes.get(filePath) !== bytes.length) {
+      fail("artifact-invalid", "FACTS03 file size contradicts the authenticated bytes: " + filePath);
+    }
+    const manifest = manifests.get(filePath);
+    if (!manifest && !moduleScopes.has(filePath)) return;
+    const text = Buffer.from(bytes).toString("utf8").replace(/^\uFEFF/, "");
+    let raw: unknown;
+    try { raw = JSON.parse(text); } catch { fail("artifact-invalid", "FACTS03 package metadata is not valid JSON."); }
+    const pkg = asObject(raw, "FACTS03 package metadata", "artifact-invalid");
+    if (moduleScopes.has(filePath) && pkg.type !== "module") {
+      fail("artifact-invalid", "FACTS03 NodeNext origin package does not establish ESM.");
+    }
+    if (manifest && (manifest.name !== null && pkg.name !== manifest.name ||
+        manifest.version !== null && pkg.version !== manifest.version)) {
+      fail("artifact-invalid", "FACTS03 package identity contradicts the authenticated manifest.");
+    }
+  });
+}
+
+export function validateFacts03Acquisition(
+  acquisition: Facts03Acquisition, context: Facts03ValidationContext,
+): Facts03ValidationResult {
+  if (acquisition.status === "UNAVAILABLE" && acquisition.reason === "unsupported-producer") {
+    if (!isDeepStrictEqual(acquisition.selection, context.selection)) {
+      fail("invalid-request", "FACTS03 unavailable selection differs from the request.");
+    }
+    return acquisition;
+  }
+  const request = facts03ExpectedRequest(context);
+  assertFacts03Request(acquisition.request, request);
+  if (acquisition.status === "UNAVAILABLE") return acquisition;
+  try {
+    const { origin, fact, page, importProof } = facts03Origin(request, acquisition.ordinary, context.evidence);
+    const value = validateFacts03Structure(acquisition.rawSupplement, request, context.evidence,
+      origin, fact, page, context.resolutionPlatform,
+      context.admission?.runtime.destinationValidation === "configured-candidates" ? context.verifyCurrentPremises : undefined);
+    if (importProof && value.member === "packageReferenceProof") {
+      const proof = value.proof;
+      const selected = proof.routes.flatMap(route => route.status === "qualified" && "path" in route &&
+        route.selectedDomainRelation === "selected" ? [route.path] : []);
+      const conflict = importProof.status === "present" && importProof.candidatePaths.some(candidate => !selected.includes(candidate)) ||
+        importProof.status === "proven-missing" && selected.length > 0;
+      if (conflict && !proof.reasonCodes.includes("RECORDED_TARGET_CONFLICT")) {
+        fail("artifact-invalid", "FACTS03 package routes contradict the authenticated ordinary response.");
+      }
+    }
+    if (importProof && value.member === "resourceReferenceProof") {
+      const proof = value.proof;
+      const conflict = importProof.status === "present" && importProof.candidatePaths.some(candidate => candidate !== proof.target?.path) ||
+        importProof.status === "proven-missing" && proof.physicalState === "present";
+      if (conflict && !proof.reasonCodes.includes("RECORDED_TARGET_CONFLICT")) {
+        fail("artifact-invalid", "FACTS03 resource route contradicts the authenticated ordinary response.");
+      }
+    }
+    assertFacts03Current(value, origin, context);
+    const validated: ValidatedFacts03Acquisition = Object.freeze({
+      status: "VALIDATED", request: freezeFacts03(structuredClone(request)),
+      value: freezeFacts03(structuredClone(value)),
+    });
+    facts03Ordinary.set(validated, { ordinary: freezeFacts03(structuredClone(acquisition.ordinary)), admission: context.admission });
+    return validated;
+  } catch (error) {
+    if (error instanceof KitSourceEvidenceAcquisitionError &&
+        (error.category === "stale-evidence" || error.category === "capability-insufficient")) {
+      return { status: "UNAVAILABLE", reason: error.category, request, detail: error.message };
+    }
+    throw error;
+  }
+}
+
+export function revalidateFacts03Proof(
+  validated: ValidatedFacts03Acquisition, context: Facts03ValidationContext,
+): Facts03ValidationResult {
+  const retained = facts03Ordinary.get(validated);
+  if (!retained) fail("invalid-request", "FACTS03 revalidation requires a C03 result.");
+  if (retained.admission !== context.admission)
+    fail("package-identity", "FACTS03 proof belongs to a different admitted execution.");
+  if (validated.request.snapshotId !== context.evidence.snapshotId ||
+      validated.request.selectionFingerprint !== context.evidence.source.selectionFingerprint) {
+    return { status: "UNAVAILABLE", reason: "stale-evidence", request: validated.request,
+      detail: "FACTS03 snapshot or selection changed." };
+  }
+  return validateFacts03Acquisition({ status: "DELIVERED", request: validated.request,
+    rawSupplement: validated.value.proof, ordinary: retained.ordinary }, context);
 }

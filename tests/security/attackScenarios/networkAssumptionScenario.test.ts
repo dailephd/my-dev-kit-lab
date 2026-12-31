@@ -49,6 +49,25 @@ function makeFixtureDir(prefix: string): string {
 }
 
 describe("NETWORK_ASSUMPTION_SCENARIO", () => {
+  it("recognizes the two actual local Kit callback calls and retains unresolved fetch findings", async () => {
+    const root = makeFixtureDir("net-local-callback-");
+    const provider = "src/audits/core/kitSourceProvider.ts";
+    const raw = readFileSync(path.resolve(provider), "utf8");
+    mkdirSync(path.dirname(path.join(root, provider)), { recursive: true });
+    writeFileSync(path.join(root, provider), raw.replace(/\r?\n/g, "\r\n"));
+    expect((await NETWORK_ASSUMPTION_SCENARIO.run(makeCtx(root))).status).toBe("passed");
+
+    writeFileSync(path.join(root, "src", "unresolved.ts"), "function invoke(fetch: () => unknown) { return fetch(); }\n");
+    writeFileSync(path.join(root, "src", "network.ts"), "globalThis.fetch('https://example.invalid');\n");
+    const mixed = await NETWORK_ASSUMPTION_SCENARIO.run(makeCtx(root));
+    expect(mixed.status).toBe("failed");
+    expect(mixed.evidence.map(e => e.filePath)).toEqual(expect.arrayContaining(["src/unresolved.ts", "src/network.ts"]));
+    expect(mixed.evidence.some(e => e.filePath === provider)).toBe(false);
+
+    writeFileSync(path.join(root, provider), raw + "\nquery(new Map(), 'changed', globalThis.fetch);\n");
+    const changed = await NETWORK_ASSUMPTION_SCENARIO.run(makeCtx(root));
+    expect(changed.evidence.filter(e => e.filePath === provider)).toHaveLength(2);
+  });
   it.each(["build", "dist", "node_modules", "coverage", "Build"])("scans an ordinary source file named %s", async name => {
     const root = makeFixtureDir("net-file-type-");
     writeFileSync(path.join(root, "src", name), "export const request = url => fetch(url);\n");

@@ -1,9 +1,42 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { execFile } from "node:child_process";
 import { runSecurityCommand } from "../../src/securityValidation/commandRunner.js";
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { terminateProcessTree } from "../../src/core/processTree.js";
+
+vi.mock("node:child_process", async importOriginal => {
+  const actual = await importOriginal<typeof import("node:child_process")>();
+  return { ...actual, execFile: vi.fn(actual.execFile) };
+});
+
+it.each([
+  { survivors: "9 0 12\n", confirmed: true },
+  { survivors: "9 0 12\n50 40 11\n", confirmed: false },
+  { survivors: "9 0 12\n70 50 13\n", confirmed: false },
+  { survivors: "", confirmed: false },
+])("verifies the observed owned tree when Windows taskkill fails ($confirmed, $survivors)", async ({ survivors, confirmed }) => {
+  const helper = vi.mocked(execFile);
+  vi.stubEnv("SystemRoot", "C:/Windows");
+  const calls: string[] = [];
+  helper.mockImplementation(((file: string, _args: string[], _options: unknown,
+    callback: (error: Error | null, stdout: string) => void) => {
+    calls.push(path.win32.basename(file).toLowerCase());
+    if (calls.length === 1) callback(null, "9 0 12\n40 9 10\n50 40 11\n");
+    else if (calls.length === 2) callback(new Error("taskkill failed"), "");
+    else callback(null, survivors);
+  }) as unknown as typeof execFile);
+  try {
+    expect(await terminateProcessTree(40, { platform: "win32" })).toBe(confirmed);
+    expect(calls).toEqual(["powershell.exe", "taskkill.exe", "powershell.exe"]);
+    expect(await terminateProcessTree(40, { platform: "win32", rootExited: () => true })).toBe(false);
+    expect(calls).toHaveLength(3);
+  } finally {
+    helper.mockReset();
+    vi.unstubAllEnvs();
+  }
+});
 
 // v0.4.1 Batch 7 — narrow additive regression: the optional `env` parameter
 // must never affect callers that omit it (every pre-existing caller), and

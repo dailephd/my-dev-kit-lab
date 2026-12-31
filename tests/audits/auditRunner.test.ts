@@ -113,6 +113,13 @@ describe("structured predicate coverage disposition", () => {
       expect(first.exitCode).toBe(exitCode);
       expect(first.coverage).toHaveLength(3);
       expect(first.coverage).toEqual(second.coverage);
+      expect(first.predicateCoverage).toEqual(second.predicateCoverage);
+      expect(first.predicateCoverage?.metrics).toMatchObject({
+        nativeCoverageRecordCount: { count: 3 },
+        mandatoryCoverageRecordCount: { count: mandatory ? 3 : 0 },
+        mandatoryGapRecordCount: { count: exitCode === 2 ? 3 : 0 },
+        actualFindingCount: { count: 2 },
+      });
       expect(first.detectorErrors).toHaveLength(exitCode === 2 ? 3 : 0);
       expect(first.issues.map(i => i.id)).toEqual(["first", "second"]);
     } finally { fs.rmSync(root, { recursive: true, force: true }); }

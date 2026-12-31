@@ -148,6 +148,7 @@ src/ — THE source implementation. Do not put test fixtures, local reports or i
     upstreamArtifacts/ — exact external artifact contract readers, types and schema validation; do not silently normalize foreign contracts.
   src/audits/ — SINGLE generic audit registry, execution and report system; no parallel audit framework.
     core/ — audit target, configuration, registry, runner, issue types, source-fact and language analyzers, inventory and exit-code policy.
+      kitProducerAdmission.ts — trusted distribution and qualified runtime catalog, exact archive and installed admission, retained FACTS02 runtime closure authentication; kitSourceProvider.ts connects these contracts to managed acquisition and kitSourceEvidence.ts to independent validation.
     codeRot/ — code-rot audit registration and composition.
       detectors/ — ten detector families including architecture drift, duplicate implementation, docs/code mismatches, cross-platform, dependency/environment, release/package and dead-code candidates.
       utils/ — bounded reads, shared issue creation, doc/command parsing, JVM facts, source-fact lookups and text helpers.
@@ -203,6 +204,7 @@ src/ — THE source implementation. Do not put test fixtures, local reports or i
 TEST TREE: tests/ — production behavior and safety verification; NEVER production helpers imported at runtime.
   tests/agents/ — agent adapters, telemetry and execution tests.
   tests/audits/ — generic audit runners, CLI, source facts and integration tests.
+    kitProducerAdmission.test.ts — catalog ambiguity, exact archive/installation and retained consumer-copy authentication regressions.
     codeRot/ — individual code-rot detectors and registry validation.
     security/ — generic audit security adapter, issue mapping and Android integration tests.
   tests/benchmarks/ — frozen benchmark contracts/profiles/parity/corpus tests.
@@ -311,6 +313,30 @@ IGNORED/GENERATED/PRIVATE OUTPUT POLICY
 - agents.txt, claude.txt, AGENTS.md, CLAUDE.md, .claude/: currently ignored private instructions.
 - Do not add new generated-output roots if an existing output owner can be used. Output destinations must be resolved via LabExecutionContext / existing command paths; never write into inspected target or installed package by default.
 - Security scanners / Gradle / browser/network external operations must preserve each subsystem's opt-in and non-destructive behavior.
+
+FACTS03 STEP 5A-C4 NATIVE READINESS
+-----------------------------------
+- The scanner, process lifecycle and audit stream owners use the create-only canonical .my-dev-kit-workflow/tmp/f03/final-kit-pair-corrected/scratch/c4/ for isolated source and build output (build/), focused test/runtime temporary data (test-output/), and paired stream replay telemetry (replay/). Retain local-only C4 outputs outside Git and npm, alongside all predecessor evidence and installations.
+
+FACTS03 STEP 5A-F2 CORRECTED FINAL PAIR
+-------------------------------------
+- The Lab producer-admission and qualification owners use .my-dev-kit-workflow/tmp/f03/final-kit-pair-corrected/ under the canonical Lab root. archives/ owns the exact imported Kit tarball, consumer/ owns its independently installed runtime, evidence/ owns the installed qualification, catalog admission and Lab candidate seal. scratch/, npm-cache/ and test-output/ contain task-local verification resources.
+- This corrected final-pair root and its contents are create-only, local-only and protected. Retain all predecessor roots, installations and evidence. These outputs are excluded from Git and npm.
+
+FACTS03 STEP 5A-F3 C4 DISTRIBUTION ADMISSION
+-------------------------------------------
+- The existing Lab producer admission and qualification owners use the create-only canonical .my-dev-kit-workflow/tmp/f03/c4-pair/. build/ contains the exact Lab candidate source and build, archives/ owns the authenticated Kit tarball copy, and consumer/ owns its independent runtime installation.
+- evidence/ retains lab-source-ledger.json, installed-qualification.json, catalog-admission.json, final-pair.json, lab-candidate-seal.json and f3-validation.txt. scratch/, npm-cache/ and test-output/ contain bounded qualification tooling, cache and test resources. These resources are local-only, excluded from Git and npm, and protected along with their live verifier dependencies and all predecessor evidence.
+- src/audits/core/kitSourceProvider.ts owns the C4 distribution and runtime catalog bindings. tests/audits/kitSourceProvider.test.ts, tests/audits/auditRunnerKitBridge.test.ts and tests/audits/auditExecutionReceipt.test.ts exercise exact admission, audit execution and receipt attribution.
+
+FACTS03 PUBLISHED KIT 1.16.5 MIGRATION
+------------------------------------
+- The existing Lab producer admission and qualification owners use the create-only canonical .my-dev-kit-workflow/tmp/f03/registry-1165/. archives/ retains the registry tarball and consumer/ owns the independent installation.
+- evidence/ retains registry-admission.json, runtime-qualification.json, migration-report.txt and readiness-report.txt. scratch/, npm-cache/ and test-output/ hold bounded verification resources. Keep all outputs local, outside Git and npm, and preserve predecessor evidence and installations.
+
+LAB V0.11.2 RELEASE PREPARATION
+-----------------------------
+- The release worktree is .my-dev-kit-workflow/worktrees/release-0112/ under the canonical Lab root. The create-only .my-dev-kit-workflow/tmp/release-0112/ root owns archives/, consumer/, verification/, smoke/, evidence/, npm-cache/, tmp/ and test-output/ for release qualification. Retain these local-only resources and their live verifier dependencies; exclude them from Git and npm. Preserve all predecessor evidence and installations.
 
 MANDATORY FILE-PLACEMENT DECISION BEFORE EACH CHANGE
 ----------------------------------------------------

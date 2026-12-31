@@ -2,9 +2,37 @@
 
 This document records the repository's operational state. It is the source of truth for what is implemented, planned, blocked, validated, and next.
 
-**Current-state reading guide.** See [Lab v0.11.1 FACTS-02 and the Kit 1.16.1 dependency transition](#next-corrective-planning-reservation-2026-11-25) for the represented release. The [v0.11.0 acceptance record](#v0110-source-evidence-and-current-product-acceptance) is historical.
+**Current-state reading guide.** See [Lab v0.11.1 FACTS-02 and the Kit 1.16.1 dependency transition](#next-corrective-planning-reservation-2026-11-25) for the historical release. The [v0.11.0 acceptance record](#v0110-source-evidence-and-current-product-acceptance) is historical.
 
 - v0.6.3 readiness covered the exact candidate: GitHub Code Scanning recorded JavaScript/TypeScript and Actions analyses with zero results and zero open alerts; six-cell standard CI and three-OS latest-Node readiness completed successfully. Local optional scanner availability is recorded separately in the readiness evidence.
+
+## v0.11.2 — LAB-FACTS-03
+
+Current release: v0.11.2 pins the Kit 1.16.5 producer by default. Incomplete mandatory audit coverage retains its native exit 2 and does not certify the target.
+
+The managed audit consumes published Kit 1.16.5 supplemental proofs for package and resource references, finite destination domains, scoped declarations, Playwright modifier chains and bounded PowerShell reference origins. The existing audit reports show predicate coverage and retain independent findings when mandatory evidence remains incomplete. See [architecture](ARCHITECTURE.md#lab-facts-03-extension) and [metric definitions](METRICS.md#lab-facts-03-audit-predicate-coverage-metrics).
+
+The B6-R4 implementation passed local acceptance on its recorded source and package subjects. The canonical public run recorded 9,087 passed, zero failed and nine authorized skips across 566 files, with two established private historical file exclusions. The protected lane recorded 568 passed, zero failed and two authorized platform skips. Independent public verification recorded CURRENT_LANE_VERIFIED and independent protected verification passed. The current reader covered four responsibilities and the differential verifier checked 150 decisions and 121 committed fixture identities. Packed qualification compared 968 archive and installation files. These lane totals describe separate runs and can overlap. At that historical checkpoint, formal hosted Windows, Linux and macOS qualification and binding remained outstanding; the final migrated candidate was subsequently qualified. The subsequent exact readiness attempt at `ed344fd5525d7111ad9ae78ff6514b2748d71fe8` required correction. The earlier lane totals remain tied to their original subjects.
+
+### Corrective implementation and local-pair qualification
+
+The normal managed dependency is published Kit 1.16.5 with configured-candidate destination validation. The paired archive/root options admit the exact local Kit corrective candidate, which also reports 1.16.4 but has separate archive and executable identities. The corrected Lab reader independently validates configured candidate families and keeps the applicable bound open for physically present outside-selection candidates. The installed local pair and 403 focused tests passed. Vite 7.3.8 passed the full dependency audit and native security validation. Both hosted workflows provision isolated Kit 1.16.1 for the applicable historical tests.
+
+An earlier full self-audit of the exact local pair completed with native exit 2 and mandatory coverage **INCOMPLETE**. It recorded 40,885 mandatory records, 2,597 mandatory gaps and 177 findings, with zero high or blocker findings. The original failing destination fact qualified in the new audit. Residual gaps included 2,464 open reference domains, 39 unresolved destinations, six incomplete observation inventories, three incomplete modifier chains and 85 other bounded-content or fixture-reference records. The report preserves the underlying obligations and findings. The gap records still require adjudication under the applicable readiness policy. See [coordinated verification](WORKFLOWS.md#coordinated-facts03-corrective-verification).
+
+H2 exact producer admission passed 385 focused tests across ten files with three conditional skips and T01–T25. The corrective producer passed standalone, batch and stream. H3 independent historical custody passed all 21 applicable FACTS02 tests with zero skips, 269 additional focused tests and T01–T24. The original receipt-bound route remains compatible. The published Lab 0.11.1 package pins Kit 1.16.1 and does not negotiate P03.
+
+The historical Step 5A audit at candidate `c7fc6811f8d11d0b7409b1c34ecd08dade4616e2`, receipt `audit-8c5c5def-0924-4ed8-afbc-026de77d45d0`, recorded 51,672 total records, 40,885 mandatory records, 38,372 qualified and 2,513 mandatory gaps. Of the gaps, 2,464 were dead-code and 49 test-rot. It retained 218 findings, zero high or blocker findings, native exit 2 and INCOMPLETE.
+
+H4-B passed T01–T24 and 607 focused tests across 13 owners. The 21 applicable FACTS02 tests passed with zero skips. The provider and receipt suites had 14 conditional skips. After correcting a registry initialization cycle, the evidence suite passed all 146 tests. Seven predicate controls and four final applicability controls passed targeted reruns. These executions overlap. The H4-B focused native result recorded 51 total records, 28 mandatory, 10 mandatory gaps, four findings, native exit 2 and INCOMPLETE. It applies to the focused subject. At the H4-B checkpoint, final-candidate collection, binding and audit remained outstanding. The subsequent migrated candidate retained an incomplete native audit with 2,707 mandatory gaps and exit 2.
+
+### Historical remediation and target certification
+
+Historical reconciliation identified 776 gap records across 1,355 occurrences. Of the 776 records, 329 were demonstrably resolved, 443 remained unavailable and four were ambiguous. The measured remediation was 329 / 776, or 42.40%. The original immutable replay recorded 1,083 mandatory gaps and 202 findings. The corrected immutable replay recorded 1,088 mandatory gaps and 201 findings. Both returned native exit 2 and both subjects remain uncertified.
+
+For the original replay, the diagnostic reconciliation identified 307 persisting rows, 373 rows split from 136 historical diagnostics, 402 newly explicit package-reference premises and one unmatched modifier row. The net difference was −333 + 237 + 402 + 1 = 307. The 333 historical records without a current gap join include the 329 resolved records and four ambiguous records. Changes in report granularity and newly explicit premises affect diagnostic counts independently of semantic remediation.
+
+The original historical invocation receipt is unavailable and source-to-distribution equivalence remains unestablished. Runtime reference semantics, residual declaration domains and unsupported platform evidence can remain open. Private subjects, raw reports, receipts and proofs stay in their local evidence stores.
 
 ## Partial-source-evidence compatibility correction
 
@@ -33,7 +61,7 @@ Original full SW-118 audit/timeout artifacts and mandatory historical Kit reconc
 - Historical record (Latest release as of 2026-11-14): v0.10.0 (2026-11-14); source tag c4b72e1e22c0babddcba752dfd605a41a21a45af. The following dated registry observations remain historical.
 - Historical verified registry package: **0.9.7**; registry version/latest tag checked 2026-11-14 (publication date 2026-11-09). The 2026-11-05 v0.9.6 npm/GitHub Release observation and 2026-10-28 v0.9.5 pre-preparation registry snapshot remain historical evidence.
 - Exact implementation candidate `50d1960f4406b5a0f986fe8a9cbdc09e3a8ee05e` passed local and hosted standardized readiness on 2026-10-26. Release preparation is recorded separately; npm reported baseline `0.9.4` and an explicit not-found result for `0.9.5` before the versioned release artifact was prepared.
-- Release documentation and package metadata represent v0.11.1 with the exact Kit 1.16.1 production dependency.
+- Lab v0.11.2 pins exact Kit 1.16.5. Lab v0.11.1 pinned exact Kit 1.16.1.
 - Previous release: `v0.9.7`; v0.9.6 preceded it; v0.9.5 preceded it; historical `v0.9.3` added prompt, report, metric, gallery, and comparison improvements.
 - Historical pre-publication registry check on `2026-10-16`: npm reported `0.9.2` as latest before v0.9.3 publication. This dated result is not current publication status; registry publication is established separately through external npm evidence.
 - The final v0.10.0 release documentation superseded the historical v0.9.6 release-document metadata.
@@ -512,9 +540,9 @@ and the original private verification and readiness binding remain **NOT_PASSED*
 
 ## Next corrective planning reservation (2026-11-25)
 
-[LAB-FACTS-02 / v0.11.1](ROADMAP.md#v0111--predicate-scoped-audit-qualification-correction-lab-facts-02) is the current release-document reference. This section retains the November 25 planning anchor and records the resulting implementation and registry-provider transition.
+[LAB-FACTS-02 / v0.11.1](ROADMAP.md#v0111--predicate-scoped-audit-qualification-correction-lab-facts-02) is a historical release-document reference. This section retains the November 25 planning anchor and records the resulting implementation and registry-provider transition.
 
-Lab package and CLI version 0.11.1 pin the authenticated registry Kit 1.16.1 producer. Kit 1.16.0 and the distinct local implementation archives retain their original acceptance identities.
+Lab package and CLI version 0.11.1 pinned the authenticated registry Kit 1.16.1 producer. Kit 1.16.0 and the distinct local implementation archives retain their original acceptance identities.
 
 The November 25 planning intake recorded unauthenticated external claims and partial architecture retrieval. Subsequent bounded retrieval, exact producer and consumer admission, and coordinated external regression resolved the implementation-stage obligations. Qualification recorded 18 managed exact-package tests with zero skips, 26 published-provider acceptance tests, ten installed controls, and normal raw acquisition from a fresh, unmodified index. The supported profile has no demonstrated remaining implementation defect. External targets retained native exit 2 and remain uncertified. Fifteen finite-expression cases have authenticated operands and still lack qualified destination or exclusion premises. Historical launch provenance remains **UNVERIFIED**.
 

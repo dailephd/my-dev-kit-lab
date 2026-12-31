@@ -6,6 +6,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { scanProjectInventory } from "../../src/audits/core/projectInventory.js";
 import { kitPredicateContent } from "../../src/audits/codeRot/utils/sourceFactsLookup.js";
 import {
+  FACTS03_C4_FINAL_IMPLEMENTATION_KIT,
+  FACTS03_LOCAL_CORRECTION_KIT,
+  FACTS03_PUBLISHED_KIT,
   QUALIFIED_KIT_CANDIDATE,
   QUALIFIED_PUBLISHED_KIT,
   QUALIFIED_CURRENT_PUBLISHED_KIT,
@@ -13,12 +16,14 @@ import {
   QUALIFIED_SW123_P6_R7_KIT,
   collectKitSourceFacts,
   resolveInstalledKitPackage,
+  resolveQualifiedKitArchive,
   selectKitSourceRoots,
   type KitCandidateExpectation,
   type KitCommandRunner,
+  type KitSourceReader,
 } from "../../src/audits/core/kitSourceProvider.js";
 import { KitSourceEvidenceAcquisitionError } from "../../src/audits/core/kitSourceEvidence.js";
-import { resolveApplicableKitRequirements, requiredKitCapabilitiesForPath } from "../../src/audits/core/auditRegistry.js";
+import { planFacts03Request, resolveApplicableKitRequirements, requiredKitCapabilitiesForPath } from "../../src/audits/core/auditRegistry.js";
 import { DEFAULT_AUDIT_REGISTRY } from "../../src/audits/core/auditRegistry.js";
 import { runAudit } from "../../src/audits/core/auditRunner.js";
 import { normalizeAuditConfig } from "../../src/audits/core/auditConfig.js";
@@ -400,8 +405,15 @@ describe("explicit predicate acquisition", () => {
     let executed = false;
     const result = await runAudit({ config: normalizeAuditConfig({ target: project, include: "package,cli,architecture,tests", failOn: "none" }, project),
       toolRoot: project, kitSourceProviderDependencies: { installedPackageRoot: pkgRoot, expectation, runCommand: fakeWorld(project, { capabilities: { [capability]: "partial" } }).runCommand },
-      registry: [{ id: "dead-code-candidate", auditType: "code-rot", title: "bridge", description: "bridge", supportedIncludeAreas: ["package"], run: ctx => {
+      registry: [{ id: "dead-code-candidate", auditType: "code-rot", title: "bridge", description: "bridge", supportedIncludeAreas: ["package"], run: async ctx => {
         executed = true;
+        expect(ctx.facts03Requirements).toContainEqual(expect.objectContaining({
+          path: "src/a.ts", detectorId: "dead-code-candidate", member: "packageReferenceProof",
+        }));
+        const selection = { member: "packageReferenceProof", factId: "unused" } as const;
+        expect(await ctx.kitSourceReader!.readFacts03Evidence!([selection])).toEqual([
+          { status: "UNAVAILABLE", selection, reason: "unsupported-producer" },
+        ]);
         const file = ctx.sourceFacts!.files.find(f => f.relativePath === "src/a.ts")!;
         expect(file.kit?.capabilities[capability]).toBe("partial");
         expect(qualifyKitDeclarationPredicate(file, file.declarations[0])).toBe("QUALIFIED_POSITIVE");
@@ -874,9 +886,9 @@ describe("exact installed Kit candidate", () => {
   }, 120000);
 });
 
-it("accepts the exact published 1.16.1 provider and authenticates its selected source", async () => {
+it("accepts the exact managed current published provider and authenticates its selected source", async () => {
   const published = path.join(process.cwd(), "node_modules/@dailephd/my-dev-kit");
-  const pkg = resolveInstalledKitPackage({ installedPackageRoot: published });
+  const pkg = resolveInstalledKitPackage();
   expect(pkg.packageVersion).toBe(QUALIFIED_CURRENT_PUBLISHED_KIT.packageVersion);
   expect(pkg.cliSha256).toBe(QUALIFIED_CURRENT_PUBLISHED_KIT.cliSha256);
   expect(() => resolveInstalledKitPackage({ installedPackageRoot: published, expectation: QUALIFIED_PUBLISHED_KIT })).toThrow(/package-identity/);
@@ -885,14 +897,13 @@ it("accepts the exact published 1.16.1 provider and authenticates its selected s
   for (let i = 0; i < 66; i++) writeFiles(project, { [`src/g${i}.ts`]: `export const g${i} = ${i};\n` });
   writeFiles(project, { "src/big.ts": Array.from({ length: 130 }, (_, i) => `export const item${i} = ${i};`).join("\n") });
   const snapshot = await collectKitSourceFacts(
-    { targetRoot: project, inventory: scanProjectInventory(project), requiredCapabilities: ["declarations"], includeScriptsRoot: false },
-    { installedPackageRoot: published }
+    { targetRoot: project, inventory: scanProjectInventory(project), requiredCapabilities: ["declarations"], includeScriptsRoot: false }
   );
   expect(snapshot.files.find(f => f.relativePath === "src/main.ts")!.declarations.some(d => d.name === "answer")).toBe(true);
   expect(snapshot.kitEvidence?.inventoryPages).toBe(2);
   expect(snapshot.files.find(f => f.relativePath === "src/big.ts")!.declarations).toHaveLength(130);
   expect(snapshot.kitEvidence!.factPages).toBeGreaterThan(snapshot.files.length);
-  expect(snapshot.kitEvidence).toMatchObject({ packageVersion: "1.16.1", artifactSchemaVersion: "1.2.0" });
+  expect(snapshot.kitEvidence).toMatchObject({ packageVersion: QUALIFIED_CURRENT_PUBLISHED_KIT.packageVersion, artifactSchemaVersion: "1.2.0" });
 }, 120000);
 describe("partial-import deferral never relaxes evidence integrity", () => {
   it.each<[string, Mutators, string]>([
@@ -1518,3 +1529,447 @@ if (p5Root || p5Package) {
     }, 120000);
   });
 }
+
+const facts03Root = process.env.LAB_FACTS03_KIT_ROOT;
+const facts03Archive = process.env.LAB_FACTS03_KIT_ARCHIVE;
+describe.skipIf(!facts03Root || !facts03Archive)("published FACTS03 qualification lane", () => {
+  const dependencies = {
+    installedPackageRoot: facts03Root!,
+    qualifiedArchivePath: facts03Archive!,
+    expectation: FACTS03_PUBLISHED_KIT,
+    facts03Qualification: {
+      sourceSha: "e174d0fb88f9180be2f4f7578556d6dacfae8cba",
+      sourceTree: "51c6cc6383db2d17e3bf39c7de7ac1d6e71da6d3",
+    },
+    disableStream: true,
+  };
+
+  function setup() {
+    const project = tempDir("facts03-source");
+    writeFiles(project, {
+      "src/a.ts": "import thing from 'example'; export const a = thing;",
+      "src/b.ts": "export const load = (name: string) => import(name);",
+      "src/c.ts": "export const c = 3;",
+      "src/d.ts": "export const d = 4;",
+      "src/script.ps1": "Write-Output 'hello'",
+    });
+    const workDir = tempDir("facts03-work");
+    let reader: KitSourceReader | undefined;
+    return { workDir, request: {
+      targetRoot: project, inventory: scanProjectInventory(project),
+      requiredCapabilities: [], includeScriptsRoot: false,
+      onReader: (value: KitSourceReader) => { reader = value; },
+    }, reader: () => reader! };
+  }
+
+  it("requires the exact archive, installed package, extractor and source identity", async () => {
+    const { request, workDir } = setup();
+    const wrongArchive = path.join(workDir, "wrong.tgz");
+    fs.writeFileSync(wrongArchive, "wrong archive");
+    const alteredPackage = tempDir("facts03-altered-package");
+    fs.cpSync(facts03Root!, alteredPackage, { recursive: true });
+    const manifestPath = path.join(alteredPackage, "package.json");
+    fs.appendFileSync(manifestPath, "\n");
+    for (const { category = "package-identity", ...override } of [
+      { qualifiedArchivePath: wrongArchive },
+      { installedPackageRoot: undefined },
+      { facts03Qualification: { ...dependencies.facts03Qualification, sourceTree: "wrong" } },
+      { facts03Qualification: { ...dependencies.facts03Qualification, sourceSha: "wrong" } },
+      { expectation: { ...FACTS03_PUBLISHED_KIT, extractorRevision: "source-audit-v1.8.0" }, category: "extractor-mismatch" },
+      { expectation: { ...FACTS03_PUBLISHED_KIT, cliSha256: "0".repeat(64) } },
+      { installedPackageRoot: alteredPackage },
+      { installedPackageRoot: fakePackage({ version: "1.16.4", cli: "console.log('1.16.4');" }) },
+    ]) {
+      const onReader = () => { throw new Error("An unqualified producer exposed a reader"); };
+      await expectAcquisitionFailure(collectKitSourceFacts({ ...request, onReader }, {
+        ...dependencies, workDir, ...override,
+      }), category);
+      expect(fs.existsSync(path.join(workDir, "index"))).toBe(false);
+    }
+  });
+
+  it("validates the published ordinary and computed reference witnesses independently of a missing supplement", async () => {
+    const project = tempDir("facts03-references");
+    writeFiles(project, {
+      "src/index.ts": "import './foo.server'; const name = './computed.ts'; void import(name);",
+      "src/other.ts": "void import(process.env.CONTROL ? './first.ts' : './second.ts'); void import(process.env.TARGET);",
+      "src/foo.server.ts": "export const ordinary = 1;",
+      "src/computed.ts": "export const computed = 1;",
+      "src/first.ts": "export const first = 1;",
+      "src/second.ts": "export const second = 1;",
+    });
+    let reader!: KitSourceReader;
+    const snapshot = await collectKitSourceFacts({
+      targetRoot: project, inventory: scanProjectInventory(project), requiredCapabilities: [], includeScriptsRoot: false,
+      onReader: value => { reader = value; },
+    }, {
+      ...dependencies, disableBatch: true,
+      runCommand: async options => {
+        expect(options.args).not.toContain("--direct-external-reference-proof");
+        const response = await runMeasuredCommand(options);
+        if (!options.args?.includes("--destination-domain-proof") || response.exitCode !== 0) return response;
+        const raw = JSON.parse(response.stdout);
+        expect(raw.destinationDomainProof).toBeDefined();
+        delete raw.destinationDomainProof;
+        return { ...response, stdout: JSON.stringify(raw) };
+      },
+    });
+    try {
+      expect(reader).toMatchObject({ producer: { packageVersion: "1.16.4" }, ordinarySourceReference: true, expressionReference: true });
+      const importId = snapshot.files.flatMap(file => file.imports).find(imp => imp.source === "./foo.server")!.provenance!.factId!;
+      const ordinary = await reader.importTarget(importId);
+      expect(ordinary).toMatchObject({
+        sourceSpecifier: "./foo.server", originFile: "src/index.ts", candidatePaths: ["src/foo.server.ts"],
+        qualifiedSourceReferencePath: "src/foo.server.ts", selectedTargetUpperBound: ["src/foo.server.ts"],
+      });
+      const [computed] = await reader.expressionDomains!("src/index.ts");
+      expect(computed?.proof).toMatchObject({
+        positivePaths: ["src/computed.ts"], selectedTargetUpperBound: ["src/computed.ts"], domainComplete: true,
+      });
+      const [finite, open] = await reader.expressionDomains!("src/other.ts");
+      expect(finite?.proof).toMatchObject({
+        positivePaths: [], selectedTargetUpperBound: ["src/first.ts", "src/second.ts"], domainComplete: true,
+      });
+      expect(open?.proof).toMatchObject({ positivePaths: [], domainComplete: false });
+      expect(open?.proof.selectedTargetUpperBound).toBeUndefined();
+
+      const selection = { member: "destinationDomainProof", factId: computed!.proof.expressionFactId } as const;
+      expect(await reader.acquireFacts03Supplements!([selection])).toEqual([expect.objectContaining({
+        status: "UNAVAILABLE", reason: "missing-standalone-member",
+      })]);
+      expect(await reader.importTarget(importId)).toEqual(ordinary);
+      expect(await reader.expressionDomains!("src/index.ts")).toEqual([computed]);
+      writeFiles(project, { "src/computed.ts": "export const changed = 1;" });
+      await expectAcquisitionFailure(reader.expressionDomains!("src/index.ts"), "stale-evidence");
+    } finally { await reader.dispose(); }
+  }, 120000);
+
+  it("negotiates all six standalone selectors for the exact published installation", async () => {
+    const { request, workDir, reader } = setup();
+    const calls: string[][] = [];
+    await collectKitSourceFacts(request, { ...dependencies, workDir, disableBatch: true,
+      runCommand: options => { calls.push([...(options.args ?? [])]); return runMeasuredCommand(options); } });
+    try {
+      const artifact = JSON.parse(fs.readFileSync(path.join(workDir, "index/source-audit-evidence.json"), "utf8"));
+      const facts = artifact.files.flatMap((file: { facts: { kind: string; id: string }[] }) => file.facts);
+      const importId: string = facts.find((fact: { kind: string }) => fact.kind === "import").id;
+      const expressionId: string = facts.find((fact: { kind: string }) => fact.kind === "dynamic-import-expression").id;
+      calls.length = 0;
+      const results = await reader().acquireFacts03Supplements!([
+        { member: "packageReferenceProof", factId: importId },
+        { member: "resourceReferenceProof", factId: importId },
+        { member: "destinationDomainProof", factId: expressionId },
+        { member: "declarationCompletenessProof", path: "src/a.ts" },
+        { member: "testModifierChainProof", path: "src/a.ts" },
+        { member: "powerShellReferenceOriginProof", path: "src/script.ps1" },
+      ]);
+      expect(calls.map(args => args.slice(4, -1))).toEqual([
+        ["--audit-import-target", importId, "--package-reference-proof"],
+        ["--audit-import-target", importId, "--resource-reference-proof"],
+        ["--audit-import-domain", expressionId, "--destination-domain-proof"],
+        ["--audit-file", "src/a.ts", "--page", "0", "--declaration-completeness-proof"],
+        ["--audit-file", "src/a.ts", "--page", "0", "--test-modifier-chain-proof"],
+        ["--audit-file", "src/script.ps1", "--page", "0", "--powershell-reference-origin-proof"],
+      ]);
+      expect(results[3]).toMatchObject({ status: "DELIVERED", request: { page: 0, path: "src/a.ts" } });
+      expect(results[3]).not.toHaveProperty("qualified");
+      await expect(reader().acquireFacts03Supplements!([{ member: "powerShellReferenceOriginProof", path: "src/a.ts" }])).rejects.toThrow(/exact selected path/);
+      await expect(reader().acquireFacts03Supplements!([{ member: "packageReferenceProof", factId: "example" }])).rejects.toThrow(/fact ID/);
+      expect(calls).toHaveLength(6);
+      const selection = { member: "declarationCompletenessProof", path: "src/a.ts" } as const;
+      const validated = reader().validateFacts03Acquisition!(selection, results[3]!);
+      if (validated.status !== "VALIDATED") throw new Error(JSON.stringify(validated));
+      expect(validated).toMatchObject({ status: "VALIDATED", value: { member: selection.member,
+        proof: { scope: "named-top-level", exportedNamedDeclarations: { coverage: "complete" } } } });
+      expect(reader().revalidateFacts03Proof!(selection, validated)).toEqual(validated);
+      writeFiles(request.targetRoot, { "src/a.ts": "export const changed = true;" });
+      expect(reader().revalidateFacts03Proof!(selection, validated)).toMatchObject({
+        status: "UNAVAILABLE", reason: "stale-evidence",
+      });
+    } finally { await reader().dispose(); }
+  }, 120000);
+
+  it("delivers only fresh validated consumer views, deduplicates requests, and authenticates selected script origins", async () => {
+    const { request, workDir, reader } = setup();
+    writeFiles(request.targetRoot, { "scripts/first.ps1": "# comment", "src/a.ts": "export function work() {}" });
+    const calls: string[] = [];
+    const declare = { member: "declarationCompletenessProof", path: "src/a.ts" } as const;
+    const duplicate = { ...declare };
+    const modifier = { member: "testModifierChainProof", path: "src/a.ts" } as const;
+    const script = { member: "powerShellReferenceOriginProof", path: "scripts/first.ps1" } as const;
+    const runCommand: KitCommandRunner = async options => {
+      const result = await runMeasuredCommand(options);
+      const args = options.args ?? [];
+      for (const name of ["--declaration-completeness-proof", "--test-modifier-chain-proof", "--powershell-reference-origin-proof"]) {
+        if (!args.includes(name)) continue;
+        calls.push(name);
+        if (name === "--test-modifier-chain-proof") {
+          const response = JSON.parse(result.stdout);
+          return { ...result, stdout: JSON.stringify({ ...response, testModifierChainProof: null }) };
+        }
+      }
+      return result;
+    };
+    const inventory = scanProjectInventory(request.targetRoot);
+    const snapshot = await collectKitSourceFacts({ ...request, inventory,
+      facts03PowerShellOrigins: [script.path] }, { ...dependencies, workDir, disableBatch: true, runCommand });
+    try {
+      expect(reader().selectedFile(script.path)).toMatchObject({
+        path: script.path, language: "unsupported", contentSha256: expect.stringMatching(/^[a-f0-9]{64}$/),
+      });
+      const applicable = resolveApplicableKitRequirements([{ id: "duplicate-implementation-candidate" },
+        { id: "dead-code-candidate" }], inventory, ["package", "cli"]);
+      expect(planFacts03Request(applicable.facts03, "dead-code-candidate", script.member, script, snapshot, reader(), false))
+        .toEqual({ status: "NEEDS_SUPPLEMENT", selection: script });
+      expect(planFacts03Request(applicable.facts03, "duplicate-implementation-candidate", declare.member,
+        declare, snapshot, reader(), true)).toEqual({ status: "ORDINARY_SUFFICIENT" });
+      expect(planFacts03Request(applicable.facts03, "dead-code-candidate", declare.member,
+        declare, snapshot, reader(), false)).toEqual({ status: "NOT_APPLICABLE" });
+      expect(planFacts03Request(applicable.facts03, "dead-code-candidate", "packageReferenceProof",
+        { path: declare.path, factId: "forged" }, snapshot, reader(), false)).toEqual({
+        status: "UNAVAILABLE", reason: "unauthenticated-subject",
+      });
+      expect(calls).toEqual([]);
+      const results = await reader().readFacts03Evidence!([declare, script, duplicate]);
+      expect(results.map(result => result.selection)).toEqual([declare, script, duplicate]);
+      expect(results[0]?.selection).toBe(declare);
+      expect(results[2]?.selection).toBe(duplicate);
+      expect(results[0]).toMatchObject({ status: "AVAILABLE", value: { member: declare.member,
+        proof: { exportedNamedDeclarations: { coverage: "complete" } } } });
+      expect(results[0]).not.toHaveProperty("rawSupplement");
+      expect(results[0]).not.toHaveProperty("ordinary");
+      if (results[1]?.status === "AVAILABLE") {
+        expect(results[1].value).toMatchObject({ member: script.member, proof: { originFile: script.path } });
+      } else {
+        expect(results[1]).toMatchObject({ status: "UNAVAILABLE", reason: "unsupported-response" });
+      }
+      expect(calls.filter(flag => flag === "--declaration-completeness-proof")).toHaveLength(1);
+      await expect(reader().readFacts03Evidence!([modifier])).rejects.toBeInstanceOf(KitSourceEvidenceAcquisitionError);
+      const again = (await reader().readFacts03Evidence!([declare]))[0];
+      expect(again).toEqual(results[0]);
+      expect(again).not.toBe(results[0]);
+      expect(calls.filter(flag => flag === "--declaration-completeness-proof")).toHaveLength(1);
+      writeFiles(request.targetRoot, { "src/a.ts": "export function changed() {}" });
+      for (let attempt = 0; attempt < 2; attempt++) {
+        expect(await reader().readFacts03Evidence!([declare])).toMatchObject([
+          { status: "UNAVAILABLE", reason: "stale-evidence", request: { path: declare.path }, detail: expect.any(String) },
+        ]);
+      }
+      expect(calls.filter(flag => flag === "--declaration-completeness-proof")).toHaveLength(1);
+      expect(snapshot.files.find(file => file.relativePath === "src/a.ts")?.declarations.map(fact => fact.name)).toEqual(["work"]);
+    } finally { await reader().dispose(); }
+  }, 120000);
+
+  it("recovers an omitted stream member through a single standalone lookup", async () => {
+    const { request, workDir, reader } = setup();
+    let acquiring = false;
+    let omitted = 0;
+    const events: string[] = [];
+    const runCommand: KitCommandRunner = options => {
+      if (!options.interaction) {
+        if (acquiring && options.args?.includes("--declaration-completeness-proof")) events.push("standalone");
+        return runMeasuredCommand(options);
+      }
+      const interaction = options.interaction;
+      const chunks: Buffer[] = [];
+      return runMeasuredCommand({ ...options, interaction: {
+        ...interaction,
+        onStdout(bytes) {
+          if (!acquiring) { interaction.onStdout(bytes); return; }
+          chunks.push(bytes);
+          if (bytes.at(-1) !== 10) return;
+          const frame = JSON.parse(Buffer.concat(chunks).toString());
+          chunks.length = 0;
+          const response = frame.batch.results[0].response;
+          expect(response).toHaveProperty("declarationCompletenessProof");
+          delete response.declarationCompletenessProof;
+          omitted++;
+          interaction.onStdout(Buffer.from(JSON.stringify(frame) + "\n"));
+        },
+      } });
+    };
+    await collectKitSourceFacts(request, { ...dependencies, workDir, disableStream: false, runCommand,
+      onKitStream: event => { if (acquiring) events.push(event.type); },
+    });
+    try {
+      acquiring = true;
+      const results = await reader().acquireFacts03Supplements!([{ member: "declarationCompletenessProof", path: "src/a.ts" }]);
+      expect(omitted).toBe(1);
+      expect(events).toEqual(["frame-sent", "frame-complete", "standalone"]);
+      expect(results[0]).toMatchObject({ status: "DELIVERED", ordinary: { file: { path: "src/a.ts" } } });
+    } finally {
+      acquiring = false;
+      await reader().dispose();
+    }
+  }, 120000);
+
+  it.each(["complete", "mixed", "omitted", "unsupported", "mismatch", "malformed"] as const)(
+    "retains validated ordinary pages and bounds supplement recovery for %s delivery", async scenario => {
+      const { request, workDir, reader } = setup();
+      const requested: string[][] = [];
+      const paths = ["src/a.ts", "src/b.ts", "src/c.ts", "src/d.ts"];
+      let acquiring = false;
+      const ordinaryPages = new Map<string, Record<string, unknown>>();
+      const runCommand: KitCommandRunner = async options => {
+        if (!acquiring) return runMeasuredCommand(options);
+        const args = options.args ?? [];
+        const batch = args.indexOf("--audit-batch-file");
+        const member = "declarationCompletenessProof";
+        if (batch !== -1) {
+          const bytes = fs.readFileSync(args[batch + 1]!);
+          const packet = JSON.parse(bytes.toString());
+          const items = packet.requests as { id: string; selector: string; path: string; page: number; declarationCompletenessProof: true }[];
+          requested.push(items.map(item => item.path));
+          const responses = items.map(item => {
+            expect(item).toEqual({ id: expect.any(String), selector: "audit-file", page: 0, path: item.path, [member]: true });
+            const response = { ...ordinaryPages.get(item.path)! };
+            if (scenario === "complete" || scenario === "mixed" && item.path === "src/a.ts") response[member] = { from: "batch" };
+            if (scenario === "unsupported") response.status = "unsupported";
+            return { id: item.id, selector: "audit-file", status: "ok", response };
+          });
+          return result(JSON.stringify({
+            schemaVersion: "1.0.0", mode: "audit-batch", family: "lookup", snapshotId: packet.expectedSnapshotId,
+            selectionFingerprint: packet.selectionFingerprint, inputSha256: createHash("sha256").update(bytes).digest("hex"),
+            requestedCount: items.length, returnedCount: items.length, complete: scenario !== "malformed", results: responses,
+          }));
+        }
+        const file = args[args.indexOf("--audit-file") + 1]!;
+        expect(args.slice(-4)).toEqual(["--page", "0", "--declaration-completeness-proof", "--json"]);
+        requested.push([file]);
+        const response = { ...ordinaryPages.get(file)! };
+        if (scenario === "mismatch") response.snapshotId = "f".repeat(64);
+        if (file !== "src/d.ts") response[member] = { from: "standalone" };
+        return result(JSON.stringify(response));
+      };
+      await collectKitSourceFacts(request, { ...dependencies, workDir, runCommand });
+      try {
+        const artifact = JSON.parse(fs.readFileSync(path.join(workDir, "index/source-audit-evidence.json"), "utf8"));
+        for (const { facts, ...file } of artifact.files) {
+          ordinaryPages.set(file.path, {
+            schemaVersion: "1.2.0", mode: "audit-file", snapshotId: artifact.source.snapshotId,
+            pageIndex: 0, pageSize: 128, totalItems: facts.length, totalPages: 1, nextPageIndex: null,
+            status: "found", file, facts,
+          });
+        }
+        acquiring = true;
+        const requests = paths.map(file => ({ member: "declarationCompletenessProof" as const, path: file }));
+        const pending = reader().acquireFacts03Supplements!([...requests, requests[0]!]);
+        if (scenario === "mismatch" || scenario === "malformed") {
+          await expect(pending).rejects.toBeInstanceOf(KitSourceEvidenceAcquisitionError);
+          return;
+        }
+        const results = await pending;
+        const expected = scenario === "mixed" ? [paths, ["src/b.ts", "src/c.ts"], ["src/b.ts"], ["src/c.ts"], ["src/d.ts"]]
+          : scenario === "omitted" ? [paths, paths.slice(0, 2), ["src/a.ts"], ["src/b.ts"], paths.slice(2), ["src/c.ts"], ["src/d.ts"]]
+          : [paths];
+        expect(requested).toEqual(expected);
+        expect(results[4]).toEqual(results[0]);
+        expect(results.map(entry => "ordinary" in entry && (entry.ordinary as { file: { path: string } }).file.path)).toEqual([...paths, paths[0]]);
+        if (scenario === "unsupported") expect(results.every(entry => entry.status === "UNAVAILABLE" && entry.reason === "unsupported-response")).toBe(true);
+        else {
+          expect(results[0]).toMatchObject({ status: "DELIVERED", rawSupplement: { from: scenario === "omitted" ? "standalone" : "batch" } });
+          expect(results[3]).toMatchObject(scenario === "complete" ? { status: "DELIVERED" } : { status: "UNAVAILABLE", reason: "missing-standalone-member" });
+        }
+      } finally { await reader().dispose(); }
+    }, 120000,
+  );
+});
+
+it("consumes FACTS03 through the managed reader without inheriting legacy external proofs", async () => {
+  const project = labProject();
+  let reader: KitSourceReader | undefined;
+  const calls: string[][] = [];
+  const snapshot = await collectKitSourceFacts({
+    targetRoot: project, inventory: scanProjectInventory(project), includeScriptsRoot: false,
+    requiredCapabilities: [], onReader: value => { reader = value; },
+  }, { disableStream: true, disableBatch: true,
+    runCommand: options => { calls.push([...(options.args ?? [])]); return runMeasuredCommand(options); } });
+  try {
+    const selection = { member: "declarationCompletenessProof" as const, path: "src/a.ts" };
+    expect(await reader!.readFacts03Evidence!([selection])).toEqual([
+      expect.objectContaining({ status: "AVAILABLE", value: expect.objectContaining({ member: selection.member }) }),
+    ]);
+    expect(reader!.producer.packageVersion).toBe(QUALIFIED_CURRENT_PUBLISHED_KIT.packageVersion);
+    expect(reader).toMatchObject({ ordinarySourceReference: true, expressionReference: true });
+    const importId = snapshot.files.flatMap(file => file.imports).find(imp => imp.source === "./a")!.provenance!.factId!;
+    await reader!.importTarget(importId);
+    expect(calls.at(-1)).not.toContain("--direct-external-reference-proof");
+  } finally { await reader!.dispose(); }
+}, 120000);
+
+describe.skipIf(process.env.LAB_FACTS03_LOCAL_PAIR !== "1")("FACTS03 admitted execution binding", () => {
+  it("keeps generated and vendor content raw-only under both admitted FACTS03 producers", async () => {
+    const generated = "generated/schema.ts";
+    const vendor = "vendor/lib.py";
+    const contents = {
+      [generated]: "// npm run generated-probe\nexport const schema = 1;\n",
+      [vendor]: "# npm run vendor-probe\ndef helper():\n    return 1\n",
+    };
+    const local = resolveQualifiedKitArchive(process.env.LAB_FACTS03_LOCAL_ARCHIVE!, process.env.LAB_FACTS03_LOCAL_PACKAGE_ROOT!);
+    for (const deps of [{}, local]) {
+      const project = tempDir("facts03-generated-vendor");
+      writeFiles(project, contents);
+      let reader: KitSourceReader | undefined;
+      try {
+        const snapshot = await collectKitSourceFacts({
+          targetRoot: project, inventory: scanProjectInventory(project), includeScriptsRoot: false,
+          requiredPaths: [generated, vendor], requiredCapabilities: [], capabilitiesForPath: () => [],
+          onReader: value => { reader = value; },
+        }, { ...deps, workDir: tempDir("facts03-generated-vendor-work") });
+        expect(snapshot.files.map(file => file.relativePath)).toEqual([]);
+        for (const [file, text] of Object.entries(contents)) {
+          expect(reader!.selectedFile(file).status).toBe("parsed");
+          expect(reader!.authenticatedRawTestContent!(file)).toBe(text);
+        }
+        fs.writeFileSync(path.join(project, generated), contents[generated].replace("= 1", "= 2"));
+        expect(() => reader!.authenticatedRawTestContent!(generated)).toThrow(/bytes changed/);
+        expect(reader!.authenticatedRawTestObservation!(generated)).toEqual({ kind: "UNAVAILABLE" });
+        fs.unlinkSync(path.join(project, vendor));
+        expect(reader!.authenticatedRawTestObservation!(vendor)).toEqual({ kind: "UNAVAILABLE" });
+      } finally {
+        await reader?.dispose();
+      }
+    }
+  }, 120000);
+
+  it("qualifies an outside-selection competitor and rejects cross-distribution reuse", async () => {
+    const local = resolveQualifiedKitArchive(process.env.LAB_FACTS03_LOCAL_ARCHIVE!, process.env.LAB_FACTS03_LOCAL_PACKAGE_ROOT!);
+    const project = tempDir("facts03-distribution-binding");
+    writeFiles(project, {
+      "package.json": '{"name":"binding","type":"module"}',
+      "tsconfig.json": '{"compilerOptions":{"module":"NodeNext","moduleResolution":"NodeNext"}}',
+      "src/a.ts": 'export const result = import("../outside.js");',
+      "outside.jsx": 'export const outside = 1;',
+    });
+    const readers: KitSourceReader[] = [];
+    const request = { targetRoot: project, inventory: scanProjectInventory(project), requiredPaths: ["src/a.ts"],
+      requiredCapabilities: [], includeScriptsRoot: false, onReader: (reader: KitSourceReader) => readers.push(reader) };
+    try {
+      for (const deps of [local, {}]) {
+        await collectKitSourceFacts(request, { ...deps, workDir: tempDir("facts03-admitted-work"),
+          disableStream: true, disableBatch: true });
+      }
+      const [corrected, published] = readers as [KitSourceReader, KitSourceReader];
+      const [expression] = await corrected.expressionDomains!("src/a.ts");
+      const selection = { member: "destinationDomainProof", factId: expression!.proof.expressionFactId } as const;
+      const [acquired] = await corrected.acquireFacts03Supplements!([selection]);
+      const validated = corrected.validateFacts03Acquisition!(selection, acquired!);
+      if (validated.status !== "VALIDATED" || validated.value.member !== "destinationDomainProof")
+        throw new Error(JSON.stringify(validated));
+      const expected = process.env.LAB_FACTS03_FINAL_PAIR === "1"
+        ? FACTS03_C4_FINAL_IMPLEMENTATION_KIT : FACTS03_LOCAL_CORRECTION_KIT;
+      expect(validated.request.producer.distributionId).toBe(expected.distributionId);
+      expect(validated.value.proof.selectedTargetUpperBound).toBeNull();
+      expect(validated.value.proof.alternatives).toEqual(expect.arrayContaining([
+        expect.objectContaining({ physicalEntries: expect.arrayContaining([
+          expect.objectContaining({ path: "outside.jsx", state: "file", selectedInventoryRelation: "outside-selection" }),
+        ]) }),
+      ]));
+      expect(corrected.revalidateFacts03Proof!(selection, validated)).toEqual(validated);
+      expect(() => published.validateFacts03Acquisition!(selection, acquired!)).toThrow(/different admitted reader/);
+      expect(() => published.revalidateFacts03Proof!(selection, validated)).toThrow(/different admitted execution/);
+    } finally {
+      await Promise.all(readers.map(reader => reader.dispose()));
+    }
+  }, 120000);
+});

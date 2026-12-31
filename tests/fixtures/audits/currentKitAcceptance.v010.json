@@ -1273,5 +1273,793 @@
         ]
       }
     ]
+  },
+  "historicalProspectiveFacts03V1164": {
+    "disposition": "LAB-FACTS-03-B6-R3",
+    "provider": "published-1.16.4",
+    "fixtures": [
+      {
+        "fixtureRoot": "tests/fixtures/audits/kit-differential-v010/ambiguous",
+        "expectedExit": 2,
+        "gaps": [
+          {
+            "classification": "UNRESOLVED_FINITE_REFERENCE",
+            "witness": {
+              "path": "tests/fixtures/audits/kit-differential-v010/ambiguous/tests/check.sample.ts",
+              "sha256": "ad3ac7ab69443408a79e6fad3fe7d4d21faf2980d17ba181ca08b0c067e78eae",
+              "line": 2,
+              "sourceText": "import \"../src/peer\";"
+            },
+            "record": {
+              "detectorId": "dead-code-candidate",
+              "predicate": "unreferenced-source-file",
+              "source": {
+                "kind": "file",
+                "identity": "tests/check.sample.ts"
+              },
+              "capability": "imports",
+              "actualStatus": "complete",
+              "status": "UNAVAILABLE",
+              "mandatory": true,
+              "diagnostic": "kit:fixture-text-occurrence-unavailable: Fixture references are parser-backed path literals only; raw basename text occurrences are not enumerated.; kit:capability-partial: Kit capability fixture-references is partial for tests/check.sample.ts.; kit:capability-unsupported: Kit capability api-client-calls is unsupported for tests/check.sample.ts.; kit:capability-unsupported: Kit capability jvmDeclarations is unsupported for tests/check.sample.ts.",
+              "reason": "ordinary-source-reference snapshot <SNAPSHOT> [audit-fact:tests%2Fcheck.sample.ts#import#2#0#0]; import \"../src/peer\" at 2:0-2:21: MULTIPLE_TARGETS_IN_SELECTED_INVENTORY; bound {\"kind\":\"FINITE\",\"paths\":[\"src/peer.js\",\"src/peer.ts\"]}. The qualified domain still permits src/peer.js, src/peer.ts. Remaining affected candidates: [\"src/peer.js\",\"src/peer.ts\"].",
+              "attribution": {
+                "precision": "EXACT_SUBJECT",
+                "factId": "audit-fact:tests%2Fcheck.sample.ts#import#2#0#0",
+                "span": {
+                  "producer": "kit",
+                  "factId": "audit-fact:tests%2Fcheck.sample.ts#import#2#0#0",
+                  "extractionMethod": "typescript-ast",
+                  "startLine": 2,
+                  "startColumn": 0,
+                  "endLine": 2,
+                  "endColumn": 21
+                },
+                "evidenceProfiles": [
+                  "ordinary-source-reference"
+                ],
+                "reasonClass": "UNRESOLVED_DESTINATION",
+                "boundState": "FINITE",
+                "reasonCodes": [
+                  "MULTIPLE_TARGETS_IN_SELECTED_INVENTORY"
+                ],
+                "predicateId": "unreferenced-source-file",
+                "candidateImpact": "known",
+                "affectedCandidatePaths": [
+                  "src/peer.js",
+                  "src/peer.ts"
+                ]
+              }
+            }
+          },
+          {
+            "classification": "UNRESOLVED_FINITE_REFERENCE",
+            "witness": {
+              "path": "tests/fixtures/audits/kit-differential-v010/ambiguous/tests/check.sample.ts",
+              "sha256": "ad3ac7ab69443408a79e6fad3fe7d4d21faf2980d17ba181ca08b0c067e78eae",
+              "line": 2,
+              "sourceText": "import \"../src/peer\";"
+            },
+            "record": {
+              "detectorId": "test-rot",
+              "predicate": "missing-source-import",
+              "source": {
+                "kind": "file",
+                "identity": "tests/check.sample.ts"
+              },
+              "capability": "imports",
+              "actualStatus": "unresolved",
+              "status": "UNAVAILABLE",
+              "mandatory": true,
+              "diagnostic": "",
+              "reason": "ordinary-source-reference snapshot <SNAPSHOT> [\"audit-fact:tests%2Fcheck.sample.ts#import#2#0#0\"] span {\"producer\":\"kit\",\"factId\":\"audit-fact:tests%2Fcheck.sample.ts#import#2#0#0\",\"extractionMethod\":\"typescript-ast\",\"startLine\":2,\"startColumn\":0,\"endLine\":2,\"endColumn\":21} \"../src/peer\"; has a finite selected-target bound without a qualified source reference. Possible selected paths: [\"src/peer.js\",\"src/peer.ts\"]. NOT_APPLICABLE",
+              "attribution": {
+                "precision": "EXACT_SUBJECT",
+                "factId": "audit-fact:tests%2Fcheck.sample.ts#import#2#0#0",
+                "span": {
+                  "producer": "kit",
+                  "factId": "audit-fact:tests%2Fcheck.sample.ts#import#2#0#0",
+                  "extractionMethod": "typescript-ast",
+                  "startLine": 2,
+                  "startColumn": 0,
+                  "endLine": 2,
+                  "endColumn": 21
+                },
+                "evidenceProfiles": [
+                  "ordinary-source-reference"
+                ],
+                "reasonClass": "UNRESOLVED_DESTINATION",
+                "predicateId": "missing-source-import",
+                "reasonCodes": []
+              }
+            }
+          }
+        ]
+      },
+      {
+        "fixtureRoot": "tests/fixtures/audits/kit-differential-v010/javascript",
+        "expectedExit": 2,
+        "gaps": [
+          {
+            "classification": "UNSUPPORTED_PACKAGE_REFERENCE_DOMAIN",
+            "witness": {
+              "path": "tests/fixtures/audits/kit-differential-v010/javascript/src/audits/inline.js",
+              "sha256": "53ddc28dd4d55c9294011a7619d608b3e31a55c9b5984c31772e159483d2dfd3",
+              "line": 1,
+              "sourceText": "require(\"child_process\").execSync(\"echo\", { shell: true });"
+            },
+            "record": {
+              "detectorId": "dead-code-candidate",
+              "predicate": "unreferenced-source-file",
+              "source": {
+                "kind": "file",
+                "identity": "src/audits/inline.js"
+              },
+              "capability": "imports",
+              "actualStatus": "complete",
+              "status": "UNAVAILABLE",
+              "mandatory": true,
+              "diagnostic": "kit:unattributed-shell-option: A shell: true option appears outside a recognised child_process call.; kit:unsupported-process-import: child_process is referenced in a form outside the top-level import/require profile.; kit:capability-partial: Kit capability process-observations is partial for src/audits/inline.js.; kit:capability-unsupported: Kit capability api-client-calls is unsupported for src/audits/inline.js.; kit:capability-unsupported: Kit capability jvmDeclarations is unsupported for src/audits/inline.js.",
+              "reason": "js-ts-package-reference-v1 snapshot <SNAPSHOT> [audit-fact:src%2Faudits%2Finline.js#import#1#0#0]; import \"child_process\" at 1:0-1:24: UNQUALIFIED_CONFIGURATION_OR_MAPPING; 1:0-1:24; unknown unknown unsupported; ; UNQUALIFIED_REFERENCE_KIND; bound {\"kind\":\"OPEN\"}. Remaining affected candidates: [\"src/audits/inline.js\",\"src/audits/negative.js\",\"src/audits/positive.js\",\"src/common.cjs\",\"src/detectors/first.ts\",\"src/detectors/imported.ts\",\"src/detectors/second.ts\",\"src/hidden.js\",\"src/module.cts\",\"src/module.mts\",\"src/reexport.js\"].",
+              "attribution": {
+                "precision": "EXACT_SUBJECT",
+                "factId": "audit-fact:src%2Faudits%2Finline.js#import#1#0#0",
+                "span": {
+                  "path": "src/audits/inline.js",
+                  "startLine": 1,
+                  "startColumn": 0,
+                  "endLine": 1,
+                  "endColumn": 24
+                },
+                "boundState": "OPEN",
+                "evidenceProfiles": [
+                  "P01"
+                ],
+                "producerProfile": "js-ts-package-reference-v1",
+                "reasonCodes": [
+                  "EXTERNAL_OR_CONFIGURED_SPECIFIER",
+                  "UNQUALIFIED_CONFIGURATION_OR_MAPPING",
+                  "UNQUALIFIED_REFERENCE_KIND"
+                ],
+                "reasonClass": "OPEN_REFERENCE_DOMAIN",
+                "predicateId": "unreferenced-source-file",
+                "candidateImpact": "known",
+                "affectedCandidatePaths": [
+                  "src/audits/inline.js",
+                  "src/audits/negative.js",
+                  "src/audits/positive.js",
+                  "src/common.cjs",
+                  "src/detectors/first.ts",
+                  "src/detectors/imported.ts",
+                  "src/detectors/second.ts",
+                  "src/hidden.js",
+                  "src/module.cts",
+                  "src/module.mts",
+                  "src/reexport.js"
+                ]
+              }
+            }
+          },
+          {
+            "classification": "UNSUPPORTED_PACKAGE_REFERENCE_DOMAIN",
+            "witness": {
+              "path": "tests/fixtures/audits/kit-differential-v010/javascript/src/audits/positive.js",
+              "sha256": "dc92049bd0774183fa9467b56c9f5c9def0cfbab3e5f437f642813eb7c8de30d",
+              "line": 1,
+              "sourceText": "import { spawn } from \"node:child_process\";"
+            },
+            "record": {
+              "detectorId": "dead-code-candidate",
+              "predicate": "unreferenced-source-file",
+              "source": {
+                "kind": "file",
+                "identity": "src/audits/positive.js"
+              },
+              "capability": "imports",
+              "actualStatus": "complete",
+              "status": "UNAVAILABLE",
+              "mandatory": true,
+              "diagnostic": "kit:capability-unsupported: Kit capability api-client-calls is unsupported for src/audits/positive.js.; kit:capability-unsupported: Kit capability jvmDeclarations is unsupported for src/audits/positive.js.",
+              "reason": "js-ts-package-reference-v1 snapshot <SNAPSHOT> [audit-fact:src%2Faudits%2Fpositive.js#import#1#0#0]; import \"node:child_process\" at 1:0-1:43: UNSUPPORTED_SPECIFIER_SHAPE; 1:0-1:43; value-bearing unknown unsupported; ; UNQUALIFIED_CONFIGURATION; bound {\"kind\":\"OPEN\"}. Remaining affected candidates: [\"src/audits/inline.js\",\"src/audits/negative.js\",\"src/audits/positive.js\",\"src/common.cjs\",\"src/detectors/first.ts\",\"src/detectors/imported.ts\",\"src/detectors/second.ts\",\"src/hidden.js\",\"src/module.cts\",\"src/module.mts\",\"src/reexport.js\"].",
+              "attribution": {
+                "precision": "EXACT_SUBJECT",
+                "factId": "audit-fact:src%2Faudits%2Fpositive.js#import#1#0#0",
+                "span": {
+                  "path": "src/audits/positive.js",
+                  "startLine": 1,
+                  "startColumn": 0,
+                  "endLine": 1,
+                  "endColumn": 43
+                },
+                "boundState": "OPEN",
+                "evidenceProfiles": [
+                  "P01"
+                ],
+                "producerProfile": "js-ts-package-reference-v1",
+                "reasonCodes": [
+                  "UNSUPPORTED_SPECIFIER_SHAPE",
+                  "UNSUPPORTED_SPECIFIER_SHAPE",
+                  "UNQUALIFIED_CONFIGURATION"
+                ],
+                "reasonClass": "OPEN_REFERENCE_DOMAIN",
+                "predicateId": "unreferenced-source-file",
+                "candidateImpact": "known",
+                "affectedCandidatePaths": [
+                  "src/audits/inline.js",
+                  "src/audits/negative.js",
+                  "src/audits/positive.js",
+                  "src/common.cjs",
+                  "src/detectors/first.ts",
+                  "src/detectors/imported.ts",
+                  "src/detectors/second.ts",
+                  "src/hidden.js",
+                  "src/module.cts",
+                  "src/module.mts",
+                  "src/reexport.js"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      {
+        "fixtureRoot": "tests/fixtures/audits/kit-differential-v010/typescript",
+        "expectedExit": 2,
+        "gaps": [
+          {
+            "classification": "UNSUPPORTED_PACKAGE_REFERENCE_DOMAIN",
+            "witness": {
+              "path": "tests/fixtures/audits/kit-differential-v010/typescript/src/audits/inline.ts",
+              "sha256": "9962228f49e4ae1575ace5fa1be0631b5dfba7f179d6421953c68ba4da3ac6da",
+              "line": 2,
+              "sourceText": "require(\"child_process\").execSync(\"echo\", { shell: true });"
+            },
+            "record": {
+              "detectorId": "dead-code-candidate",
+              "predicate": "unreferenced-source-file",
+              "source": {
+                "kind": "file",
+                "identity": "src/audits/inline.ts"
+              },
+              "capability": "imports",
+              "actualStatus": "complete",
+              "status": "UNAVAILABLE",
+              "mandatory": true,
+              "diagnostic": "kit:unattributed-shell-option: A shell: true option appears outside a recognised child_process call.; kit:unsupported-process-import: child_process is referenced in a form outside the top-level import/require profile.; kit:capability-partial: Kit capability process-observations is partial for src/audits/inline.ts.; kit:capability-unsupported: Kit capability api-client-calls is unsupported for src/audits/inline.ts.; kit:capability-unsupported: Kit capability jvmDeclarations is unsupported for src/audits/inline.ts.",
+              "reason": "js-ts-package-reference-v1 snapshot <SNAPSHOT> [audit-fact:src%2Faudits%2Finline.ts#import#2#0#0]; import \"child_process\" at 2:0-2:24: UNQUALIFIED_CONFIGURATION_OR_MAPPING; 2:0-2:24; unknown unknown unsupported; ; UNQUALIFIED_REFERENCE_KIND; bound {\"kind\":\"OPEN\"}. Remaining affected candidates: [\"src/audits/inline.ts\",\"src/audits/negative.ts\",\"src/audits/positive.ts\",\"src/common.cjs\",\"src/detectors/first.ts\",\"src/detectors/imported.ts\",\"src/detectors/second.ts\",\"src/hidden.ts\",\"src/module.cts\",\"src/module.mts\",\"src/reexport.ts\"].",
+              "attribution": {
+                "precision": "EXACT_SUBJECT",
+                "factId": "audit-fact:src%2Faudits%2Finline.ts#import#2#0#0",
+                "span": {
+                  "path": "src/audits/inline.ts",
+                  "startLine": 2,
+                  "startColumn": 0,
+                  "endLine": 2,
+                  "endColumn": 24
+                },
+                "boundState": "OPEN",
+                "evidenceProfiles": [
+                  "P01"
+                ],
+                "producerProfile": "js-ts-package-reference-v1",
+                "reasonCodes": [
+                  "EXTERNAL_OR_CONFIGURED_SPECIFIER",
+                  "UNQUALIFIED_CONFIGURATION_OR_MAPPING",
+                  "UNQUALIFIED_REFERENCE_KIND"
+                ],
+                "reasonClass": "OPEN_REFERENCE_DOMAIN",
+                "predicateId": "unreferenced-source-file",
+                "candidateImpact": "known",
+                "affectedCandidatePaths": [
+                  "src/audits/inline.ts",
+                  "src/audits/negative.ts",
+                  "src/audits/positive.ts",
+                  "src/common.cjs",
+                  "src/detectors/first.ts",
+                  "src/detectors/imported.ts",
+                  "src/detectors/second.ts",
+                  "src/hidden.ts",
+                  "src/module.cts",
+                  "src/module.mts",
+                  "src/reexport.ts"
+                ]
+              }
+            }
+          },
+          {
+            "classification": "UNSUPPORTED_PACKAGE_REFERENCE_DOMAIN",
+            "witness": {
+              "path": "tests/fixtures/audits/kit-differential-v010/typescript/src/audits/positive.ts",
+              "sha256": "d51a6dbe4f6459414035f54054672b16e179e7fbd1a91317ff9851e063e7dfcd",
+              "line": 2,
+              "sourceText": "import { spawn } from \"node:child_process\";"
+            },
+            "record": {
+              "detectorId": "dead-code-candidate",
+              "predicate": "unreferenced-source-file",
+              "source": {
+                "kind": "file",
+                "identity": "src/audits/positive.ts"
+              },
+              "capability": "imports",
+              "actualStatus": "complete",
+              "status": "UNAVAILABLE",
+              "mandatory": true,
+              "diagnostic": "kit:capability-unsupported: Kit capability api-client-calls is unsupported for src/audits/positive.ts.; kit:capability-unsupported: Kit capability jvmDeclarations is unsupported for src/audits/positive.ts.",
+              "reason": "js-ts-package-reference-v1 snapshot <SNAPSHOT> [audit-fact:src%2Faudits%2Fpositive.ts#import#2#0#0]; import \"node:child_process\" at 2:0-2:43: UNSUPPORTED_SPECIFIER_SHAPE; 2:0-2:43; value-bearing unknown unsupported; ; UNQUALIFIED_CONFIGURATION; bound {\"kind\":\"OPEN\"}. Remaining affected candidates: [\"src/audits/inline.ts\",\"src/audits/negative.ts\",\"src/audits/positive.ts\",\"src/common.cjs\",\"src/detectors/first.ts\",\"src/detectors/imported.ts\",\"src/detectors/second.ts\",\"src/hidden.ts\",\"src/module.cts\",\"src/module.mts\",\"src/reexport.ts\"].",
+              "attribution": {
+                "precision": "EXACT_SUBJECT",
+                "factId": "audit-fact:src%2Faudits%2Fpositive.ts#import#2#0#0",
+                "span": {
+                  "path": "src/audits/positive.ts",
+                  "startLine": 2,
+                  "startColumn": 0,
+                  "endLine": 2,
+                  "endColumn": 43
+                },
+                "boundState": "OPEN",
+                "evidenceProfiles": [
+                  "P01"
+                ],
+                "producerProfile": "js-ts-package-reference-v1",
+                "reasonCodes": [
+                  "UNSUPPORTED_SPECIFIER_SHAPE",
+                  "UNSUPPORTED_SPECIFIER_SHAPE",
+                  "UNQUALIFIED_CONFIGURATION"
+                ],
+                "reasonClass": "OPEN_REFERENCE_DOMAIN",
+                "predicateId": "unreferenced-source-file",
+                "candidateImpact": "known",
+                "affectedCandidatePaths": [
+                  "src/audits/inline.ts",
+                  "src/audits/negative.ts",
+                  "src/audits/positive.ts",
+                  "src/common.cjs",
+                  "src/detectors/first.ts",
+                  "src/detectors/imported.ts",
+                  "src/detectors/second.ts",
+                  "src/hidden.ts",
+                  "src/module.cts",
+                  "src/module.mts",
+                  "src/reexport.ts"
+                ]
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "ordinaryAbsence": [
+      {
+        "decisionId": "tests/fixtures/audits/kit-differential-v010/ambiguous::test-rot",
+        "findingId": "test-rot:tests/check.sample.ts:missing-source-import:../src/absent",
+        "witness": {
+          "path": "tests/fixtures/audits/kit-differential-v010/ambiguous/tests/check.sample.ts",
+          "sha256": "ad3ac7ab69443408a79e6fad3fe7d4d21faf2980d17ba181ca08b0c067e78eae",
+          "line": 3,
+          "sourceText": "import \"../src/absent\";"
+        },
+        "origin": "tests/check.sample.ts",
+        "specifier": "../src/absent"
+      },
+      {
+        "decisionId": "tests/fixtures/audits/kit-differential-v010/javascript::test-rot",
+        "findingId": "test-rot:tests/check.sample.js:missing-source-import:../src/missing",
+        "witness": {
+          "path": "tests/fixtures/audits/kit-differential-v010/javascript/tests/check.sample.js.input",
+          "sha256": "57fd6dd669f918ecf460773297f1ce1c0aae9c3c1c2aa723224d6f8643d3f23d",
+          "line": 2,
+          "sourceText": "import \"../src/missing\";"
+        },
+        "origin": "tests/check.sample.js",
+        "specifier": "../src/missing"
+      },
+      {
+        "decisionId": "tests/fixtures/audits/kit-differential-v010/typescript::test-rot",
+        "findingId": "test-rot:tests/check.sample.ts:missing-source-import:../src/missing",
+        "witness": {
+          "path": "tests/fixtures/audits/kit-differential-v010/typescript/tests/check.sample.ts.input",
+          "sha256": "a5eed4ad962692975b07b636ad7ba581763ad9cb3ad6c01bf4f3d47ee0796f4f",
+          "line": 3,
+          "sourceText": "import \"../src/missing\";"
+        },
+        "origin": "tests/check.sample.ts",
+        "specifier": "../src/missing"
+      }
+    ]
+  },
+  "prospectiveFacts03": {
+    "disposition": "LAB-FACTS-03-B6-R3",
+    "provider": "published-1.16.5",
+    "fixtures": [
+      {
+        "fixtureRoot": "tests/fixtures/audits/kit-differential-v010/ambiguous",
+        "expectedExit": 2,
+        "gaps": [
+          {
+            "classification": "UNRESOLVED_FINITE_REFERENCE",
+            "witness": {
+              "path": "tests/fixtures/audits/kit-differential-v010/ambiguous/tests/check.sample.ts",
+              "sha256": "ad3ac7ab69443408a79e6fad3fe7d4d21faf2980d17ba181ca08b0c067e78eae",
+              "line": 2,
+              "sourceText": "import \"../src/peer\";"
+            },
+            "record": {
+              "detectorId": "dead-code-candidate",
+              "predicate": "unreferenced-source-file",
+              "source": {
+                "kind": "file",
+                "identity": "tests/check.sample.ts"
+              },
+              "capability": "imports",
+              "actualStatus": "complete",
+              "status": "UNAVAILABLE",
+              "mandatory": true,
+              "diagnostic": "kit:fixture-text-occurrence-unavailable: Fixture references are parser-backed path literals only; raw basename text occurrences are not enumerated.; kit:capability-partial: Kit capability fixture-references is partial for tests/check.sample.ts.; kit:capability-unsupported: Kit capability api-client-calls is unsupported for tests/check.sample.ts.; kit:capability-unsupported: Kit capability jvmDeclarations is unsupported for tests/check.sample.ts.",
+              "reason": "ordinary-source-reference snapshot <SNAPSHOT> [audit-fact:tests%2Fcheck.sample.ts#import#2#0#0]; import \"../src/peer\" at 2:0-2:21: MULTIPLE_TARGETS_IN_SELECTED_INVENTORY; bound {\"kind\":\"FINITE\",\"paths\":[\"src/peer.js\",\"src/peer.ts\"]}. The qualified domain still permits src/peer.js, src/peer.ts. Remaining affected candidates: [\"src/peer.js\",\"src/peer.ts\"].",
+              "attribution": {
+                "precision": "EXACT_SUBJECT",
+                "factId": "audit-fact:tests%2Fcheck.sample.ts#import#2#0#0",
+                "span": {
+                  "producer": "kit",
+                  "factId": "audit-fact:tests%2Fcheck.sample.ts#import#2#0#0",
+                  "extractionMethod": "typescript-ast",
+                  "startLine": 2,
+                  "startColumn": 0,
+                  "endLine": 2,
+                  "endColumn": 21
+                },
+                "evidenceProfiles": [
+                  "ordinary-source-reference"
+                ],
+                "reasonClass": "UNRESOLVED_DESTINATION",
+                "boundState": "FINITE",
+                "reasonCodes": [
+                  "MULTIPLE_TARGETS_IN_SELECTED_INVENTORY"
+                ],
+                "predicateId": "unreferenced-source-file",
+                "candidateImpact": "known",
+                "affectedCandidatePaths": [
+                  "src/peer.js",
+                  "src/peer.ts"
+                ]
+              }
+            }
+          },
+          {
+            "classification": "UNRESOLVED_FINITE_REFERENCE",
+            "witness": {
+              "path": "tests/fixtures/audits/kit-differential-v010/ambiguous/tests/check.sample.ts",
+              "sha256": "ad3ac7ab69443408a79e6fad3fe7d4d21faf2980d17ba181ca08b0c067e78eae",
+              "line": 2,
+              "sourceText": "import \"../src/peer\";"
+            },
+            "record": {
+              "detectorId": "test-rot",
+              "predicate": "missing-source-import",
+              "source": {
+                "kind": "file",
+                "identity": "tests/check.sample.ts"
+              },
+              "capability": "imports",
+              "actualStatus": "unresolved",
+              "status": "UNAVAILABLE",
+              "mandatory": true,
+              "diagnostic": "",
+              "reason": "ordinary-source-reference snapshot <SNAPSHOT> [\"audit-fact:tests%2Fcheck.sample.ts#import#2#0#0\"] span {\"producer\":\"kit\",\"factId\":\"audit-fact:tests%2Fcheck.sample.ts#import#2#0#0\",\"extractionMethod\":\"typescript-ast\",\"startLine\":2,\"startColumn\":0,\"endLine\":2,\"endColumn\":21} \"../src/peer\"; has a finite selected-target bound without a qualified source reference. Possible selected paths: [\"src/peer.js\",\"src/peer.ts\"]. NOT_APPLICABLE",
+              "attribution": {
+                "precision": "EXACT_SUBJECT",
+                "factId": "audit-fact:tests%2Fcheck.sample.ts#import#2#0#0",
+                "span": {
+                  "producer": "kit",
+                  "factId": "audit-fact:tests%2Fcheck.sample.ts#import#2#0#0",
+                  "extractionMethod": "typescript-ast",
+                  "startLine": 2,
+                  "startColumn": 0,
+                  "endLine": 2,
+                  "endColumn": 21
+                },
+                "evidenceProfiles": [
+                  "ordinary-source-reference"
+                ],
+                "reasonClass": "UNRESOLVED_DESTINATION",
+                "predicateId": "missing-source-import",
+                "reasonCodes": []
+              }
+            }
+          }
+        ]
+      },
+      {
+        "fixtureRoot": "tests/fixtures/audits/kit-differential-v010/javascript",
+        "expectedExit": 2,
+        "gaps": [
+          {
+            "classification": "UNSUPPORTED_PACKAGE_REFERENCE_DOMAIN",
+            "witness": {
+              "path": "tests/fixtures/audits/kit-differential-v010/javascript/src/audits/inline.js",
+              "sha256": "53ddc28dd4d55c9294011a7619d608b3e31a55c9b5984c31772e159483d2dfd3",
+              "line": 1,
+              "sourceText": "require(\"child_process\").execSync(\"echo\", { shell: true });"
+            },
+            "record": {
+              "detectorId": "dead-code-candidate",
+              "predicate": "unreferenced-source-file",
+              "source": {
+                "kind": "file",
+                "identity": "src/audits/inline.js"
+              },
+              "capability": "imports",
+              "actualStatus": "complete",
+              "status": "UNAVAILABLE",
+              "mandatory": true,
+              "diagnostic": "kit:unattributed-shell-option: A shell: true option appears outside a recognised child_process call.; kit:unsupported-process-import: child_process is referenced in a form outside the top-level import/require profile.; kit:capability-partial: Kit capability process-observations is partial for src/audits/inline.js.; kit:capability-unsupported: Kit capability api-client-calls is unsupported for src/audits/inline.js.; kit:capability-unsupported: Kit capability jvmDeclarations is unsupported for src/audits/inline.js.",
+              "reason": "js-ts-package-reference-v1 snapshot <SNAPSHOT> [audit-fact:src%2Faudits%2Finline.js#import#1#0#0]; import \"child_process\" at 1:0-1:24: UNQUALIFIED_CONFIGURATION_OR_MAPPING; 1:0-1:24; unknown unknown unsupported; ; UNQUALIFIED_REFERENCE_KIND; bound {\"kind\":\"OPEN\"}. Remaining affected candidates: [\"src/audits/inline.js\",\"src/audits/negative.js\",\"src/audits/positive.js\",\"src/common.cjs\",\"src/detectors/first.ts\",\"src/detectors/imported.ts\",\"src/detectors/second.ts\",\"src/hidden.js\",\"src/module.cts\",\"src/module.mts\",\"src/reexport.js\"].",
+              "attribution": {
+                "precision": "EXACT_SUBJECT",
+                "factId": "audit-fact:src%2Faudits%2Finline.js#import#1#0#0",
+                "span": {
+                  "path": "src/audits/inline.js",
+                  "startLine": 1,
+                  "startColumn": 0,
+                  "endLine": 1,
+                  "endColumn": 24
+                },
+                "boundState": "OPEN",
+                "evidenceProfiles": [
+                  "P01"
+                ],
+                "producerProfile": "js-ts-package-reference-v1",
+                "reasonCodes": [
+                  "EXTERNAL_OR_CONFIGURED_SPECIFIER",
+                  "UNQUALIFIED_CONFIGURATION_OR_MAPPING",
+                  "UNQUALIFIED_REFERENCE_KIND"
+                ],
+                "reasonClass": "OPEN_REFERENCE_DOMAIN",
+                "predicateId": "unreferenced-source-file",
+                "candidateImpact": "known",
+                "affectedCandidatePaths": [
+                  "src/audits/inline.js",
+                  "src/audits/negative.js",
+                  "src/audits/positive.js",
+                  "src/common.cjs",
+                  "src/detectors/first.ts",
+                  "src/detectors/imported.ts",
+                  "src/detectors/second.ts",
+                  "src/hidden.js",
+                  "src/module.cts",
+                  "src/module.mts",
+                  "src/reexport.js"
+                ]
+              }
+            }
+          },
+          {
+            "classification": "UNSUPPORTED_PACKAGE_REFERENCE_DOMAIN",
+            "witness": {
+              "path": "tests/fixtures/audits/kit-differential-v010/javascript/src/audits/positive.js",
+              "sha256": "dc92049bd0774183fa9467b56c9f5c9def0cfbab3e5f437f642813eb7c8de30d",
+              "line": 1,
+              "sourceText": "import { spawn } from \"node:child_process\";"
+            },
+            "record": {
+              "detectorId": "dead-code-candidate",
+              "predicate": "unreferenced-source-file",
+              "source": {
+                "kind": "file",
+                "identity": "src/audits/positive.js"
+              },
+              "capability": "imports",
+              "actualStatus": "complete",
+              "status": "UNAVAILABLE",
+              "mandatory": true,
+              "diagnostic": "kit:capability-unsupported: Kit capability api-client-calls is unsupported for src/audits/positive.js.; kit:capability-unsupported: Kit capability jvmDeclarations is unsupported for src/audits/positive.js.",
+              "reason": "js-ts-package-reference-v1 snapshot <SNAPSHOT> [audit-fact:src%2Faudits%2Fpositive.js#import#1#0#0]; import \"node:child_process\" at 1:0-1:43: UNSUPPORTED_SPECIFIER_SHAPE; 1:0-1:43; value-bearing unknown unsupported; ; UNQUALIFIED_CONFIGURATION; bound {\"kind\":\"OPEN\"}. Remaining affected candidates: [\"src/audits/inline.js\",\"src/audits/negative.js\",\"src/audits/positive.js\",\"src/common.cjs\",\"src/detectors/first.ts\",\"src/detectors/imported.ts\",\"src/detectors/second.ts\",\"src/hidden.js\",\"src/module.cts\",\"src/module.mts\",\"src/reexport.js\"].",
+              "attribution": {
+                "precision": "EXACT_SUBJECT",
+                "factId": "audit-fact:src%2Faudits%2Fpositive.js#import#1#0#0",
+                "span": {
+                  "path": "src/audits/positive.js",
+                  "startLine": 1,
+                  "startColumn": 0,
+                  "endLine": 1,
+                  "endColumn": 43
+                },
+                "boundState": "OPEN",
+                "evidenceProfiles": [
+                  "P01"
+                ],
+                "producerProfile": "js-ts-package-reference-v1",
+                "reasonCodes": [
+                  "UNSUPPORTED_SPECIFIER_SHAPE",
+                  "UNSUPPORTED_SPECIFIER_SHAPE",
+                  "UNQUALIFIED_CONFIGURATION"
+                ],
+                "reasonClass": "OPEN_REFERENCE_DOMAIN",
+                "predicateId": "unreferenced-source-file",
+                "candidateImpact": "known",
+                "affectedCandidatePaths": [
+                  "src/audits/inline.js",
+                  "src/audits/negative.js",
+                  "src/audits/positive.js",
+                  "src/common.cjs",
+                  "src/detectors/first.ts",
+                  "src/detectors/imported.ts",
+                  "src/detectors/second.ts",
+                  "src/hidden.js",
+                  "src/module.cts",
+                  "src/module.mts",
+                  "src/reexport.js"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      {
+        "fixtureRoot": "tests/fixtures/audits/kit-differential-v010/typescript",
+        "expectedExit": 2,
+        "gaps": [
+          {
+            "classification": "UNSUPPORTED_PACKAGE_REFERENCE_DOMAIN",
+            "witness": {
+              "path": "tests/fixtures/audits/kit-differential-v010/typescript/src/audits/inline.ts",
+              "sha256": "9962228f49e4ae1575ace5fa1be0631b5dfba7f179d6421953c68ba4da3ac6da",
+              "line": 2,
+              "sourceText": "require(\"child_process\").execSync(\"echo\", { shell: true });"
+            },
+            "record": {
+              "detectorId": "dead-code-candidate",
+              "predicate": "unreferenced-source-file",
+              "source": {
+                "kind": "file",
+                "identity": "src/audits/inline.ts"
+              },
+              "capability": "imports",
+              "actualStatus": "complete",
+              "status": "UNAVAILABLE",
+              "mandatory": true,
+              "diagnostic": "kit:unattributed-shell-option: A shell: true option appears outside a recognised child_process call.; kit:unsupported-process-import: child_process is referenced in a form outside the top-level import/require profile.; kit:capability-partial: Kit capability process-observations is partial for src/audits/inline.ts.; kit:capability-unsupported: Kit capability api-client-calls is unsupported for src/audits/inline.ts.; kit:capability-unsupported: Kit capability jvmDeclarations is unsupported for src/audits/inline.ts.",
+              "reason": "js-ts-package-reference-v1 snapshot <SNAPSHOT> [audit-fact:src%2Faudits%2Finline.ts#import#2#0#0]; import \"child_process\" at 2:0-2:24: UNQUALIFIED_CONFIGURATION_OR_MAPPING; 2:0-2:24; unknown unknown unsupported; ; UNQUALIFIED_REFERENCE_KIND; bound {\"kind\":\"OPEN\"}. Remaining affected candidates: [\"src/audits/inline.ts\",\"src/audits/negative.ts\",\"src/audits/positive.ts\",\"src/common.cjs\",\"src/detectors/first.ts\",\"src/detectors/imported.ts\",\"src/detectors/second.ts\",\"src/hidden.ts\",\"src/module.cts\",\"src/module.mts\",\"src/reexport.ts\"].",
+              "attribution": {
+                "precision": "EXACT_SUBJECT",
+                "factId": "audit-fact:src%2Faudits%2Finline.ts#import#2#0#0",
+                "span": {
+                  "path": "src/audits/inline.ts",
+                  "startLine": 2,
+                  "startColumn": 0,
+                  "endLine": 2,
+                  "endColumn": 24
+                },
+                "boundState": "OPEN",
+                "evidenceProfiles": [
+                  "P01"
+                ],
+                "producerProfile": "js-ts-package-reference-v1",
+                "reasonCodes": [
+                  "EXTERNAL_OR_CONFIGURED_SPECIFIER",
+                  "UNQUALIFIED_CONFIGURATION_OR_MAPPING",
+                  "UNQUALIFIED_REFERENCE_KIND"
+                ],
+                "reasonClass": "OPEN_REFERENCE_DOMAIN",
+                "predicateId": "unreferenced-source-file",
+                "candidateImpact": "known",
+                "affectedCandidatePaths": [
+                  "src/audits/inline.ts",
+                  "src/audits/negative.ts",
+                  "src/audits/positive.ts",
+                  "src/common.cjs",
+                  "src/detectors/first.ts",
+                  "src/detectors/imported.ts",
+                  "src/detectors/second.ts",
+                  "src/hidden.ts",
+                  "src/module.cts",
+                  "src/module.mts",
+                  "src/reexport.ts"
+                ]
+              }
+            }
+          },
+          {
+            "classification": "UNSUPPORTED_PACKAGE_REFERENCE_DOMAIN",
+            "witness": {
+              "path": "tests/fixtures/audits/kit-differential-v010/typescript/src/audits/positive.ts",
+              "sha256": "d51a6dbe4f6459414035f54054672b16e179e7fbd1a91317ff9851e063e7dfcd",
+              "line": 2,
+              "sourceText": "import { spawn } from \"node:child_process\";"
+            },
+            "record": {
+              "detectorId": "dead-code-candidate",
+              "predicate": "unreferenced-source-file",
+              "source": {
+                "kind": "file",
+                "identity": "src/audits/positive.ts"
+              },
+              "capability": "imports",
+              "actualStatus": "complete",
+              "status": "UNAVAILABLE",
+              "mandatory": true,
+              "diagnostic": "kit:capability-unsupported: Kit capability api-client-calls is unsupported for src/audits/positive.ts.; kit:capability-unsupported: Kit capability jvmDeclarations is unsupported for src/audits/positive.ts.",
+              "reason": "js-ts-package-reference-v1 snapshot <SNAPSHOT> [audit-fact:src%2Faudits%2Fpositive.ts#import#2#0#0]; import \"node:child_process\" at 2:0-2:43: UNSUPPORTED_SPECIFIER_SHAPE; 2:0-2:43; value-bearing unknown unsupported; ; UNQUALIFIED_CONFIGURATION; bound {\"kind\":\"OPEN\"}. Remaining affected candidates: [\"src/audits/inline.ts\",\"src/audits/negative.ts\",\"src/audits/positive.ts\",\"src/common.cjs\",\"src/detectors/first.ts\",\"src/detectors/imported.ts\",\"src/detectors/second.ts\",\"src/hidden.ts\",\"src/module.cts\",\"src/module.mts\",\"src/reexport.ts\"].",
+              "attribution": {
+                "precision": "EXACT_SUBJECT",
+                "factId": "audit-fact:src%2Faudits%2Fpositive.ts#import#2#0#0",
+                "span": {
+                  "path": "src/audits/positive.ts",
+                  "startLine": 2,
+                  "startColumn": 0,
+                  "endLine": 2,
+                  "endColumn": 43
+                },
+                "boundState": "OPEN",
+                "evidenceProfiles": [
+                  "P01"
+                ],
+                "producerProfile": "js-ts-package-reference-v1",
+                "reasonCodes": [
+                  "UNSUPPORTED_SPECIFIER_SHAPE",
+                  "UNSUPPORTED_SPECIFIER_SHAPE",
+                  "UNQUALIFIED_CONFIGURATION"
+                ],
+                "reasonClass": "OPEN_REFERENCE_DOMAIN",
+                "predicateId": "unreferenced-source-file",
+                "candidateImpact": "known",
+                "affectedCandidatePaths": [
+                  "src/audits/inline.ts",
+                  "src/audits/negative.ts",
+                  "src/audits/positive.ts",
+                  "src/common.cjs",
+                  "src/detectors/first.ts",
+                  "src/detectors/imported.ts",
+                  "src/detectors/second.ts",
+                  "src/hidden.ts",
+                  "src/module.cts",
+                  "src/module.mts",
+                  "src/reexport.ts"
+                ]
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "ordinaryAbsence": [
+      {
+        "decisionId": "tests/fixtures/audits/kit-differential-v010/ambiguous::test-rot",
+        "findingId": "test-rot:tests/check.sample.ts:missing-source-import:../src/absent",
+        "witness": {
+          "path": "tests/fixtures/audits/kit-differential-v010/ambiguous/tests/check.sample.ts",
+          "sha256": "ad3ac7ab69443408a79e6fad3fe7d4d21faf2980d17ba181ca08b0c067e78eae",
+          "line": 3,
+          "sourceText": "import \"../src/absent\";"
+        },
+        "origin": "tests/check.sample.ts",
+        "specifier": "../src/absent"
+      },
+      {
+        "decisionId": "tests/fixtures/audits/kit-differential-v010/javascript::test-rot",
+        "findingId": "test-rot:tests/check.sample.js:missing-source-import:../src/missing",
+        "witness": {
+          "path": "tests/fixtures/audits/kit-differential-v010/javascript/tests/check.sample.js.input",
+          "sha256": "57fd6dd669f918ecf460773297f1ce1c0aae9c3c1c2aa723224d6f8643d3f23d",
+          "line": 2,
+          "sourceText": "import \"../src/missing\";"
+        },
+        "origin": "tests/check.sample.js",
+        "specifier": "../src/missing"
+      },
+      {
+        "decisionId": "tests/fixtures/audits/kit-differential-v010/typescript::test-rot",
+        "findingId": "test-rot:tests/check.sample.ts:missing-source-import:../src/missing",
+        "witness": {
+          "path": "tests/fixtures/audits/kit-differential-v010/typescript/tests/check.sample.ts.input",
+          "sha256": "a5eed4ad962692975b07b636ad7ba581763ad9cb3ad6c01bf4f3d47ee0796f4f",
+          "line": 3,
+          "sourceText": "import \"../src/missing\";"
+        },
+        "origin": "tests/check.sample.ts",
+        "specifier": "../src/missing"
+      }
+    ]
   }
 }

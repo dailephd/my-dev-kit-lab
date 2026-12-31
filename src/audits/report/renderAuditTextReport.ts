@@ -49,6 +49,39 @@ function renderQuotedExcerpt(raw: string, indent: string): string[] {
   return sanitized.split(/\r\n|\r|\n/).map((line) => `${indent}> ${line}`);
 }
 
+function renderPredicateCoverage(coverage: AuditReportModel["summary"]["predicateCoverage"]): string[] {
+  const m = coverage.metrics;
+  const rate = m.recordedMandatoryQualificationRate;
+  const formatCount = (metric: typeof m.nativeCoverageRecordCount) =>
+    metric.count === null ? metric.availability + (metric.reason ? " (" + metric.reason + ")" : "") : String(metric.count);
+  const formatRate = (metric: typeof rate) => metric.rate === null
+    ? metric.availability + (metric.reason ? " (" + metric.reason + ")" : "")
+    : `${(metric.rate * 100).toFixed(1)}% (${metric.numerator}/${metric.denominator})`;
+  const candidates = m.affectedCandidateCount;
+  const lines = [
+    "Predicate coverage",
+    `  Native coverage: ${coverage.coverageCompletenessStatus}`,
+    `  Recorded mandatory qualification: ${formatRate(rate)}`,
+    `  Qualified mandatory records: ${rate.numerator ?? "unavailable"}`,
+    `  Unresolved mandatory records: ${formatCount(m.mandatoryGapRecordCount)}`,
+    `  Distinct attributable unresolved obligations: ${formatCount(m.attributableMandatoryGapObligationCount)}`,
+    `  Origin files with mandatory gaps: ${formatCount(m.originFileCount.mandatoryGaps)}`,
+    `  Affected candidate paths: ${formatCount(candidates)}${candidates.complete === false ? " (partial attribution)" : ""}`,
+    `  Exact mandatory gap attribution: ${formatRate(m.exactAttributionRate)}`,
+    `  Records without stable obligation identity: ${formatCount(m.unattributedCoverageRecordCount)}`,
+    `  Actual findings: ${formatCount(m.actualFindingCount)}`,
+  ];
+  const active = coverage.coverageByDetector.filter(detector => detector.nativeCoverageRecordCount.count);
+  for (const detector of active.slice(0, 12)) {
+    lines.push(`  ${sanitizeLine(detector.detectorId)}: ${formatCount(detector.mandatoryGapRecordCount)} mandatory gaps, ${formatRate(detector.recordedMandatoryQualificationRate)} qualified`);
+  }
+  if (active.length > 12) lines.push(`  ${active.length - 12} additional detectors in JSON.`);
+  for (const [reason, count] of Object.entries(coverage.coverageByReason.counts)) {
+    if (count) lines.push(`  ${reason}: ${count}`);
+  }
+  return lines;
+}
+
 export function renderAuditTextReport(model: AuditReportModel): string {
   const lines: string[] = [];
 
@@ -288,6 +321,7 @@ export function renderAuditTextReport(model: AuditReportModel): string {
   lines.push(divider("-"));
   lines.push(`  code=${model.exit.code} failOnThreshold=${model.exit.failOnThreshold} breached=${model.exit.breached}`);
   lines.push(`  reason: ${sanitizeLine(model.exit.reason)}`);
+  lines.push("", ...renderPredicateCoverage(model.summary.predicateCoverage));
 
   return lines.join("\n");
 }

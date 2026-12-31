@@ -1,3 +1,4 @@
+import type { CoverageAttribution } from "./auditCoverage.js";
 import type { AuditIssue } from "./auditIssue.js";
 import type { AuditConfig } from "./auditConfig.js";
 import type { AuditTarget } from "./auditTarget.js";
@@ -5,10 +6,10 @@ import type { AuditIncludeArea, AuditType } from "./auditTypes.js";
 import type { ProjectInventorySnapshot } from "./projectInventory.js";
 import type { SourceOfTruthSnapshot } from "./sourceOfTruth.js";
 import type { SourceFactsSnapshot } from "./sourceFacts.js";
-import type { KitSourceReader } from "./kitSourceProvider.js";
+import type { Facts03SupplementSelection, KitSourceReader } from "./kitSourceProvider.js";
 import { MAX_READ_BYTES as DEAD_CODE_MAX_READ_BYTES } from "../codeRot/detectors/deadCodeCandidateDetector.js";
-import { isTestRotRawOnlyInput, MAX_READ_BYTES as TEST_ROT_MAX_READ_BYTES } from "../codeRot/detectors/testRotDetector.js";
-import { KitSourceEvidenceAcquisitionError, type KitCapabilityName } from "./kitSourceEvidence.js";
+import { isTestRotDataSpecimen, isTestRotRawOnlyInput, MAX_READ_BYTES as TEST_ROT_MAX_READ_BYTES } from "../codeRot/detectors/testRotDetector.js";
+import { facts03FactSubjects, KitSourceEvidenceAcquisitionError, type KitCapabilityName } from "./kitSourceEvidence.js";
 import {
   STALE_COMMAND_REFERENCE_DETECTOR,
   DOCS_CODE_MISMATCH_DETECTOR,
@@ -35,8 +36,9 @@ import {
 // to the registry without changing this runner/registry contract.
 // ---------------------------------------------------------------------------
 
-// Internal disposition only; the report projects unavailable mandatory records
-// through its existing detectorErrors field rather than changing schema 1.0.
+// Native predicate disposition. The runner reconciles it with the registry
+// and retains mandatory gaps in the existing detectorErrors projection.
+
 export type AuditPredicateCoverage = {
   detectorId: string;
   predicate: string;
@@ -44,6 +46,7 @@ export type AuditPredicateCoverage = {
   capability: string;
   actualStatus: string;
   status: "QUALIFIED" | "FINDING_SUPPORTED" | "NOT_APPLICABLE" | "UNAVAILABLE" | "UNDETERMINED";
+  attribution?: CoverageAttribution;
   proof?: { kind: "import-domain" | "import-target" | "exact-literal-byte" | "authenticated-source-ranges"; snapshotId: string; references: readonly string[] };
   mandatory: boolean;
   diagnostic: string;
@@ -64,8 +67,9 @@ export type AuditDetectorContext = {
   // type-checking unchanged. No current detector reads this field yet.
   sourceFacts?: SourceFactsSnapshot;
   kitSourceReader?: KitSourceReader;
+  facts03Requirements?: readonly ApplicableFacts03Requirement[];
   // Non-fatal mandatory predicate coverage; the runner retains it as a detector error.
-  reportUnavailable?: (detectorId: string, predicate: string, filePath: string, reason: string, capability?: string) => void;
+  reportUnavailable?: (detectorId: string, predicate: string, filePath: string, reason: string, capability?: string, attribution?: CoverageAttribution) => void;
   reportCoverage?: (coverage: AuditPredicateCoverage) => void;
 };
 
@@ -127,13 +131,27 @@ export function createAuditRegistry(detectors: readonly AuditDetector[]): readon
 export type KitSourceEvidenceRequirement = {
   readonly capabilities: readonly KitCapabilityName[];
   readonly includeScriptsRoot: boolean;
+  readonly facts03?: readonly Facts03PredicateProfile[];
 };
 
 export const KIT_SOURCE_EVIDENCE_REQUIREMENTS: Readonly<Record<string, KitSourceEvidenceRequirement>> = {
   "docs-code-mismatch": { capabilities: ["declarations"], includeScriptsRoot: false },
-  "duplicate-implementation-candidate": { capabilities: ["declarations"], includeScriptsRoot: false },
-  "dead-code-candidate": { capabilities: ["declarations", "imports"], includeScriptsRoot: true },
-  "test-rot": { capabilities: ["imports"], includeScriptsRoot: false },
+  "duplicate-implementation-candidate": { capabilities: ["declarations"], includeScriptsRoot: false,
+    facts03: [{ predicate: "scoped-exported-named-declarations", member: "declarationCompletenessProof" }] },
+  "dead-code-candidate": { capabilities: ["declarations", "imports"], includeScriptsRoot: true,
+    facts03: [
+      { predicate: "reference-domain", member: "packageReferenceProof" },
+      { predicate: "resource-executable-domain", member: "resourceReferenceProof" },
+      { predicate: "reference-domain", member: "destinationDomainProof" },
+      { predicate: "script-reference-origin", member: "powerShellReferenceOriginProof" },
+    ] },
+  "test-rot": { capabilities: ["imports"], includeScriptsRoot: false,
+    facts03: [
+      { predicate: "import-target", member: "packageReferenceProof" },
+      { predicate: "resource-physical-state", member: "resourceReferenceProof" },
+      { predicate: "import-target", member: "destinationDomainProof" },
+      { predicate: "playwright-modifier", member: "testModifierChainProof" },
+    ] },
   "cross-platform-rot": { capabilities: [], includeScriptsRoot: false },
 };
 
@@ -181,13 +199,73 @@ export type ApplicableKitFileRequirement = {
   reason?: string;
 };
 
+type Facts03PredicateProfile = {
+  readonly predicate: string;
+  readonly member: Facts03SupplementSelection["member"];
+};
+
+export type ApplicableFacts03Requirement = Facts03PredicateProfile & Readonly<Pick<AuditPredicateCoverage, "detectorId">> & {
+  readonly path: string;
+  readonly obligation: "EXISTING_PREDICATE" | "LEGACY_DECLARATION_DOMAIN_WITH_RESIDUAL";
+};
+
+export type Facts03RequestPlan =
+  | { readonly status: "NOT_APPLICABLE" }
+  | { readonly status: "ORDINARY_SUFFICIENT" }
+  | { readonly status: "UNAVAILABLE"; readonly reason: "unauthenticated-subject" | "unsupported-producer" }
+  | { readonly status: "NEEDS_SUPPLEMENT"; readonly selection: Facts03SupplementSelection };
+
+export type Facts03PlanningSubject =
+  | { readonly path: string }
+  | { readonly path: string; readonly factId: string };
+
+/** Ordinary sufficiency is a decision by the exact predicate for this subject.
+ * A planned request carries no coverage verdict. The caller retains its obligation. */
+export function planFacts03Request(
+  requirements: readonly ApplicableFacts03Requirement[], detectorId: string,
+  member: Facts03SupplementSelection["member"], subject: Facts03PlanningSubject,
+  snapshot: SourceFactsSnapshot, reader: KitSourceReader | undefined, ordinarySufficient: boolean,
+): Facts03RequestPlan {
+  const requirement = requirements.find(r => r.detectorId === detectorId && r.member === member && r.path === subject.path);
+  if (!requirement) return { status: "NOT_APPLICABLE" };
+  if (ordinarySufficient) return { status: "ORDINARY_SUFFICIENT" };
+  if (!reader?.readFacts03Evidence || !reader.facts03Producer) return { status: "UNAVAILABLE", reason: "unsupported-producer" };
+  if (snapshot.kitEvidence?.snapshotId !== reader.snapshotId) {
+    return { status: "UNAVAILABLE", reason: "unauthenticated-subject" };
+  }
+  const path = subject.path;
+  if (member === "powerShellReferenceOriginProof") {
+    if ("factId" in subject) return { status: "NOT_APPLICABLE" };
+    reader.selectedFile(path);
+    return { status: "NEEDS_SUPPLEMENT", selection: { member, path } };
+  }
+  const file = snapshot.files.find(entry => entry.relativePath === path);
+  if (!file) return { status: "UNAVAILABLE", reason: "unauthenticated-subject" };
+  reader.selectedFile(path);
+  if (member === "declarationCompletenessProof" || member === "testModifierChainProof") {
+    return "factId" in subject ? { status: "NOT_APPLICABLE" }
+      : { status: "NEEDS_SUPPLEMENT", selection: { member, path } };
+  }
+  if (!("factId" in subject)) return { status: "NOT_APPLICABLE" };
+  const fact = facts03FactSubjects(file).find(entry => entry.factId === subject.factId);
+  if (!fact) return { status: "UNAVAILABLE", reason: "unauthenticated-subject" };
+  if ((member === "destinationDomainProof") !== (fact.kind === "expression")) return { status: "NOT_APPLICABLE" };
+  if (fact.kind === "reference") {
+    const relative = /^\.\.?($|\/)/.test(fact.specifier);
+    if (member === "packageReferenceProof" && relative ||
+        member === "resourceReferenceProof" && (fact.specifier.startsWith("node:") ||
+          relative && !/\.(json|css)$/i.test(fact.specifier))) return { status: "NOT_APPLICABLE" };
+  }
+  return { status: "NEEDS_SUPPLEMENT", selection: { member, factId: fact.factId } };
+}
+
 // Gate 1 structured-fact scopes. Raw-reader dependencies remain Gate 4 bypasses;
 // this does not certify their replacement or change any finding policy.
 export function resolveApplicableKitRequirements(
   selected: readonly Pick<AuditDetector, "id">[],
   inventory: ProjectInventorySnapshot,
   include: readonly AuditIncludeArea[]
-): { paths: string[]; requirements: ApplicableKitFileRequirement[] } {
+): { paths: string[]; requirements: ApplicableKitFileRequirement[]; facts03: ApplicableFacts03Requirement[] } {
   const paths = new Set<string>();
   const requirements: ApplicableKitFileRequirement[] = [];
   const selectRawPath = (filePath: string, detectorId: string) => {
@@ -207,9 +285,16 @@ export function resolveApplicableKitRequirements(
   // qualified raw content without requiring semantic imports/declarations.
   if (selected.some(({ id }) => id === "test-rot") && include.includes("tests")) {
     for (const entry of inventory.testFiles) {
-      if ((entry.relativePath.endsWith(".json") || (entry.role === "config" && entry.relativePath.endsWith(".gradle.kts")) ||
-          (isTestRotRawOnlyInput(entry) && languages.has(entry.language))) &&
-          entry.sizeBytes <= TEST_ROT_MAX_READ_BYTES && !entry.relativePath.startsWith("tests/audits/codeRot/")) selectRawPath(entry.relativePath, "test-rot");
+      if (entry.sizeBytes > TEST_ROT_MAX_READ_BYTES || entry.relativePath.startsWith("tests/audits/codeRot/")) continue;
+      if (isTestRotDataSpecimen(entry)) {
+        // A specimen can use authenticated bytes already in the selected test
+        // inventory. It does not require a producer text range or fact page.
+        requirements.push({ path: entry.relativePath, detectorId: "test-rot", capability: "source-ranges",
+          applicability: "APPLICABLE_OPTIONAL", reason: "Test data specimen can use byte identity from the selected inventory." });
+      } else if (entry.relativePath.endsWith(".json") || (entry.role === "config" && entry.relativePath.endsWith(".gradle.kts")) ||
+          (isTestRotRawOnlyInput(entry) && languages.has(entry.language))) {
+        selectRawPath(entry.relativePath, "test-rot");
+      }
     }
   }
   // Dead-code's reverse-reference and fixture-basename predicates read every
@@ -292,7 +377,33 @@ export function resolveApplicableKitRequirements(
       }
     }
   }
-  return { paths: [...paths].sort(), requirements };
+  const jsTsPaths = new Set(inventory.files.filter(entry =>
+    entry.language === "javascript" || entry.language === "typescript").map(entry => entry.relativePath));
+  const facts03 = requirements.flatMap(({ detectorId, path, capability, applicability }) => {
+    if (!jsTsPaths.has(path) || applicability !== "APPLICABLE_REQUIRED") return [];
+    return (KIT_SOURCE_EVIDENCE_REQUIREMENTS[detectorId]?.facts03 ?? []).flatMap(profile => {
+      const declaration = profile.member === "declarationCompletenessProof";
+      if (profile.member === "powerShellReferenceOriginProof" || capability !== (declaration ? "declarations" : "imports")) return [];
+      return [{ ...profile, detectorId, path,
+        obligation: declaration ? "LEGACY_DECLARATION_DOMAIN_WITH_RESIDUAL" as const : "EXISTING_PREDICATE" as const }];
+    });
+  });
+  // The existing reverse-reference predicate treats non-config scriptFiles as
+  // relevant origins when a file candidate family is active. B4A still decides
+  // whether any candidate needs this evidence after positive references.
+  const powerShellProfile = KIT_SOURCE_EVIDENCE_REQUIREMENTS["dead-code-candidate"]!.facts03!
+    .find(profile => profile.member === "powerShellReferenceOriginProof")!;
+  if (selected.some(({ id }) => id === "dead-code-candidate") &&
+      (include.includes("package") || include.includes("tests")) &&
+      (include.includes("cli") || include.includes("architecture") ||
+       include.includes("package") && inventory.packageFiles.some(entry => entry.relativePath === "package.json"))) {
+    for (const entry of inventory.scriptFiles) {
+      if (entry.role !== "config" && /\.ps1$/i.test(entry.relativePath)) {
+        facts03.push({ ...powerShellProfile, detectorId: "dead-code-candidate", path: entry.relativePath, obligation: "EXISTING_PREDICATE" });
+      }
+    }
+  }
+  return { paths: [...paths].sort(), requirements, facts03 };
 }
 
 export function requiredKitCapabilitiesForPath(requirements: readonly ApplicableKitFileRequirement[], filePath: string): KitCapabilityName[] {

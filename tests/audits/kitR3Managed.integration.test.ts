@@ -7,7 +7,9 @@ import { runAuditCommandFromArgs } from "../../src/commands/runAuditCommand.js";
 import { runMeasuredCommand } from "../../src/core/runMeasuredCommand.js";
 import { scanProjectInventory } from "../../src/audits/core/projectInventory.js";
 import type { KitFact } from "../../src/audits/core/kitSourceEvidence.js";
-import { collectKitSourceFacts, type KitSourceReader, type KitSourceProviderDependencies, QUALIFIED_CURRENT_PUBLISHED_KIT, QUALIFIED_B3_P1_KIT, QUALIFIED_B5_P1_R7A_KIT } from "../../src/audits/core/kitSourceProvider.js";
+import { collectKitSourceFacts, type KitSourceReader, type KitSourceProviderDependencies, QUALIFIED_B3_P1_KIT, QUALIFIED_B5_P1_R7A_KIT } from "../../src/audits/core/kitSourceProvider.js";
+
+import { historicalPublishedKit } from "./historicalPublishedKit.js";
 
 const installedPackageRoot = process.env.LAB_R3_INSTALLED_KIT;
 const qualifiedArchivePath = process.env.LAB_R3_KIT_ARCHIVE;
@@ -31,8 +33,7 @@ function playwrightContractFixture(
   const span = (path: string, line: number, startColumn: number, endColumn: number) =>
     ({ path, startLine: line, startColumn, endLine: line, endColumn });
   const deps: KitSourceProviderDependencies = {
-    installedPackageRoot: path.resolve("node_modules/@dailephd/my-dev-kit"),
-    expectation: QUALIFIED_CURRENT_PUBLISHED_KIT,
+    ...historicalPublishedKit(),
     workDir, disableStream: true, disableBatch: !batch,
     // Ordinary and computed admission alone must not admit the new extension.
     testOnlyOrdinarySourceReference: qualified ? undefined : true,
@@ -828,8 +829,7 @@ function ordinaryContractFixture(
   const calls: string[] = [];
   const digest = (value: Buffer | string) => createHash("sha256").update(value).digest("hex");
   const deps: KitSourceProviderDependencies = {
-    installedPackageRoot: path.resolve("node_modules/@dailephd/my-dev-kit"),
-    expectation: QUALIFIED_CURRENT_PUBLISHED_KIT,
+    ...historicalPublishedKit(),
     workDir, disableStream: true,
     testOnlyOrdinarySourceReference: qualified ? true : undefined,
     runCommand: async options => {

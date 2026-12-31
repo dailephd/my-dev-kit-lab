@@ -221,3 +221,7 @@ export type SourceFactsSnapshot = {
   analyzerDiagnostics: SourceFactDiagnostic[];
   warnings: string[];
 };
+
+export type {
+  Facts03AvailableEvidence, Facts03ConsumerResult, Facts03DeclarationEvidence, Facts03NormalizedProof, Facts03TargetBound,
+} from "./kitFacts03Consumer.js";

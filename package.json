@@ -1,6 +1,6 @@
 {
   "name": "@dailephd/my-dev-kit-lab",
-  "version": "0.11.1",
+  "version": "0.11.2",
   "type": "module",
   "description": "Evidence, benchmark, and evaluation companion for my-dev-kit.",
   "bin": {
@@ -90,7 +90,7 @@
     "verify:readiness-binding": "node scripts/verify-private-provenance.mjs --check-binding"
   },
   "dependencies": {
-    "@dailephd/my-dev-kit": "1.16.1",
+    "@dailephd/my-dev-kit": "1.16.5",
     "playwright": "1.60.0"
   },
   "devDependencies": {
@@ -100,7 +100,7 @@
     "vitest": "4.1.12"
   },
   "overrides": {
-    "vite": "7.3.7"
+    "vite": "7.3.8"
   },
   "engines": {
     "node": ">=24"

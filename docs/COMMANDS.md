@@ -891,7 +891,13 @@ Current options:
 | `--retry-of <execution-id>` | Link the new run to an earlier receipt in the same workspace |
 | `--android` | Optional; requires `--types` to include `security` |
 
-Source-dependent selections in Lab 0.11.1 resolve exact Kit 1.16.1 from Lab's dependencies. Under the historical LAB-KIT-01 v0.10.0 contract, source-dependent selections used the exact qualified runtime dependency `@dailephd/my-dev-kit@1.15.0` described in [ARCHITECTURE.md](ARCHITECTURE.md#kit-source-authority-v0100-development). Lab and installed-consumer qualification against that published producer passed. Candidate 05 remains historical and is distinct from public Kit 1.14.0. The provider resolves Kit through Lab module resolution and never installs it automatically. A separately installed retrieval CLI or an experiment `--kit-command` does not configure this audit provider. Non-source-only selections and selections with no applicable source paths do not require Kit. An include area can select both source-dependent and non-source detectors; `--include package` can require source declarations for duplicate-implementation checks. Rust `.rs` selection uses the same command and generic bridge, with no language flag or Rust runner; [capability and applicability limits](ARCHITECTURE.md#rust-source-evidence-reuse) remain explicit.
+Source-dependent selections in published Lab 0.11.1 resolve exact Kit 1.16.1. In Lab v0.11.2, the same command resolves exact Kit 1.16.5 from Lab's dependencies.
+
+The existing `--kit-archive <file>` and `--kit-package-root <directory>` options are required together. Lab admits the authorized archive and its physical installation, checks the qualified runtime and binds the resulting identity to managed evidence. Matching executable bytes alone do not authorize a different archive. The C4 Kit package reports 1.16.4 and has its own distribution and stream runtime identities. Normal published Kit installation needs no retained tarball. The checkout and installed CLI share the audit command owner, with supplementary proof requests internal to the provider.
+
+For an audit with complete applicable mandatory coverage, exit 0 means the configured finding threshold was not breached and exit 1 means it was breached. Exit 2 means mandatory incomplete coverage or fatal execution or acquisition failure. `--fail-on none` disables the finding threshold while mandatory evidence requirements still apply.
+
+ Under the historical LAB-KIT-01 v0.10.0 contract, source-dependent selections used the exact qualified runtime dependency `@dailephd/my-dev-kit@1.15.0` described in [ARCHITECTURE.md](ARCHITECTURE.md#kit-source-authority-v0100-development). Lab and installed-consumer qualification against that published producer passed. Candidate 05 remains historical and is distinct from public Kit 1.14.0. The provider resolves Kit through Lab module resolution and never installs it automatically. A separately installed retrieval CLI or an experiment `--kit-command` does not configure this audit provider. Non-source-only selections and selections with no applicable source paths do not require Kit. An include area can select both source-dependent and non-source detectors; `--include package` can require source declarations for duplicate-implementation checks. Rust `.rs` selection uses the same command and generic bridge, with no language flag or Rust runner; [capability and applicability limits](ARCHITECTURE.md#rust-source-evidence-reuse) remain explicit.
 
 The programmatic `runAudit` option `sourceProviderMode` defaults to `kit` and accepts only `kit`; `legacy-comparison` is retired and unsupported values fail explicitly. The provider dependency injection seam is internal, not a public configuration option. There is no audit `--source-provider` flag.
 
@@ -954,6 +960,8 @@ Unsupported command/profile names such as `android-compose`, `security:pentest`,
 
 ## Current Kit acceptance (source checkout only)
 
+Formal current public verification requires Lab-owned, admitted compatibility resources, including `LAB_FACTS02_KIT_ARCHIVE` and `LAB_FACTS02_KIT_PACKAGE_ROOT` pointing at the designated physical consumer copy. See the [full prerequisites and invocation workflow](WORKFLOWS.md#formal-current-public-compatibility-prerequisites).
+
 The authorized current route uses the existing source-checkout verifier; these are not installed `my-dev-kit-lab` CLI flags. Build first. Choose a fresh output under the Git authority's private `.my-dev-kit-workflow` or `.my-dev-kit-context` roots. Existing destinations are refused; raw evidence is retained.
 
 `node scripts/verify-private-provenance.mjs --current collect --lane public --out <new-run-directory>`
@@ -973,16 +981,9 @@ Exit 0 means the selected collection/verification completed, or every required b
 Run `my-dev-kit-lab --workspace <workspace> audit --target <project>
 --types code-rot --include tests --format json,text --fail-on none
 --kit-archive <qualified-tarball> --kit-package-root <isolated-package-root>`.
-Supply both Kit options together. The managed provider validates the
-qualified archive and installed CLI identities and requests Kit artifact
-schema 1.2.0. The default managed installation resolves the published Kit
-1.16.0 pin, with its qualified import-domain and exact-byte selectors.
-The paired override also admits specifically qualified local producers,
-including R3 and the FACTS02 implementation producer. The latter carries
-1.16.0 package metadata but has a distinct exact archive and installed
-runtime. Lab negotiates supplemental Playwright proof internally with admitted
-producers that implement the request. The published 1.16.0 default and
-historical providers use their own admitted capabilities.
+Supply both Kit options together. The managed provider authenticates the selected archive and physical installation and requests Kit artifact schema 1.2.0. Lab v0.11.2 defaults to exact Kit 1.16.5 from its dependencies. Lab v0.11.1 was published with an exact Kit 1.16.1 dependency. Historical qualification using the published Kit 1.16.0 pin retains its original producer identity and qualified selectors.
+
+The paired override also admits specifically qualified historical producers, including R3 and the FACTS02 implementation producer. The latter carries 1.16.0 package metadata and has its own archive and runtime identities. Lab negotiates supplemental Playwright proof internally with producers qualified for that request.
 
 The qualified NodeNext FACTS02 package supplies ordinary source-reference
 proofs for explicit relative imports and immediate re-exports in supported
@@ -1022,7 +1023,7 @@ defines which evidence qualifies the product independently.
 
 ## LAB-FACTS-02 compatibility note
 
-Lab 0.11.1 uses the same audit command surface. The paired `--kit-archive` and `--kit-package-root` options select an eligible exact local producer. See the [managed audit invocation](#managed-audit-with-the-qualified-local-kit-producer). Report schema 1.0 and the existing output options remain in use.
+Lab 0.11.2 uses the same audit command surface. The paired `--kit-archive` and `--kit-package-root` options select an eligible exact local producer. See the [managed audit invocation](#managed-audit-with-the-qualified-local-kit-producer). Report schema 1.0 and the existing output options remain in use.
 
 - Exit 0 means complete applicable coverage below the failure threshold, including complete coverage with `--fail-on none`.
 - Exit 1 means complete applicable coverage meeting the configured failure threshold.

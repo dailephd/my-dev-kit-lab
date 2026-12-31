@@ -156,7 +156,7 @@ describe("partial evidence command disposition", () => {
     fs.mkdirSync(path.join(target,"tests"),{recursive:true});
     fs.writeFileSync(path.join(target,"package.json"),JSON.stringify({name:"partial-command",version:"1.0.0"}));
     fs.writeFileSync(path.join(target,"src/load.ts"),"const target='./sdk.js'; export async function load(){return import(target)}\n");
-    fs.writeFileSync(path.join(target,"tests/load.test.ts"),"const target='../src/load.js'; await import(target); test.skip('independent',()=>{});\n");
+    fs.writeFileSync(path.join(target,"tests/load.test.ts"),"const target='../src/load.js'; await import(target); await import(process.env.RUNTIME_DESTINATION); test.skip('independent',()=>{});\n");
     const result=runAuditCli(["--target",target,"--types","code-rot","--include","docs,tests,package,architecture,cli","--format","text,json","--fail-on","none","--out",out]);
     expect(result.status).toBe(2);
     expect(result.stdout).toContain("Exit 2 -- required audit coverage incomplete.");
