@@ -981,7 +981,7 @@ Exit 0 means the selected collection/verification completed, or every required b
 Run `my-dev-kit-lab --workspace <workspace> audit --target <project>
 --types code-rot --include tests --format json,text --fail-on none
 --kit-archive <qualified-tarball> --kit-package-root <isolated-package-root>`.
-Supply both Kit options together. The managed provider authenticates the selected archive and physical installation and requests Kit artifact schema 1.2.0. Lab v0.11.2 defaults to exact Kit 1.16.5 from its dependencies. Published Lab 0.11.1 defaults to exact Kit 1.16.1. Historical qualification using the published Kit 1.16.0 pin retains its original producer identity and qualified selectors.
+Supply both Kit options together. The managed provider authenticates the selected archive and physical installation and requests Kit artifact schema 1.2.0. Lab v0.11.2 defaults to exact Kit 1.16.5 from its dependencies. Lab v0.11.1 was published with an exact Kit 1.16.1 dependency. Historical qualification using the published Kit 1.16.0 pin retains its original producer identity and qualified selectors.
 
 The paired override also admits specifically qualified historical producers, including R3 and the FACTS02 implementation producer. The latter carries 1.16.0 package metadata and has its own archive and runtime identities. Lab negotiates supplemental Playwright proof internally with producers qualified for that request.
 

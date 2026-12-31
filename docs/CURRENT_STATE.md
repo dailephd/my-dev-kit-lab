@@ -8,7 +8,7 @@ This document records the repository's operational state. It is the source of tr
 
 ## v0.11.2 — LAB-FACTS-03
 
-Current release: v0.11.2 uses the published Kit 1.16.5 producer by default. Incomplete mandatory audit coverage retains its native exit 2 and does not certify the target.
+Current release: v0.11.2 pins the Kit 1.16.5 producer by default. Incomplete mandatory audit coverage retains its native exit 2 and does not certify the target.
 
 The managed audit consumes published Kit 1.16.5 supplemental proofs for package and resource references, finite destination domains, scoped declarations, Playwright modifier chains and bounded PowerShell reference origins. The existing audit reports show predicate coverage and retain independent findings when mandatory evidence remains incomplete. See [architecture](ARCHITECTURE.md#lab-facts-03-extension) and [metric definitions](METRICS.md#lab-facts-03-audit-predicate-coverage-metrics).
 

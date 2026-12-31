@@ -1874,7 +1874,7 @@ Dependencies and exclusions:
 
 ### v0.11.2 — supplemental source-evidence qualification (LAB-FACTS-03)
 
-Status: **implemented**.
+Status: **Final release-document state.**
 
 * Admit exact published Kit v1.16.5 with configured-candidate destination validation, and qualify the installed package and historical producer compatibility.
 * Acquire supplemental proofs with bounded recovery, independent validation and current-premise revalidation. Normalize predicate-specific evidence and honor consumer applicability and independent ordinary evidence.
