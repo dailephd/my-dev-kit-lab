@@ -334,6 +334,10 @@ FACTS03 PUBLISHED KIT 1.16.5 MIGRATION
 - The existing Lab producer admission and qualification owners use the create-only canonical .my-dev-kit-workflow/tmp/f03/registry-1165/. archives/ retains the registry tarball and consumer/ owns the independent installation.
 - evidence/ retains registry-admission.json, runtime-qualification.json, migration-report.txt and readiness-report.txt. scratch/, npm-cache/ and test-output/ hold bounded verification resources. Keep all outputs local, outside Git and npm, and preserve predecessor evidence and installations.
 
+LAB V0.11.2 RELEASE PREPARATION
+-----------------------------
+- The release worktree is .my-dev-kit-workflow/worktrees/release-0112/ under the canonical Lab root. The create-only .my-dev-kit-workflow/tmp/release-0112/ root owns archives/, consumer/, verification/, smoke/, evidence/, npm-cache/, tmp/ and test-output/ for release qualification. Retain these local-only resources and their live verifier dependencies; exclude them from Git and npm. Preserve all predecessor evidence and installations.
+
 MANDATORY FILE-PLACEMENT DECISION BEFORE EACH CHANGE
 ----------------------------------------------------
 A. Is this end-user capability logic? Place in existing src/<owner>/, not scripts/, docs/, tests/, benchmarks/.

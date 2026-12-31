@@ -1874,7 +1874,7 @@ Dependencies and exclusions:
 
 ### v0.11.2 — supplemental source-evidence qualification (LAB-FACTS-03)
 
-Status: **implemented and locally qualified in development**.
+Status: **implemented**.
 
 * Admit exact published Kit v1.16.5 with configured-candidate destination validation, and qualify the installed package and historical producer compatibility.
 * Acquire supplemental proofs with bounded recovery, independent validation and current-premise revalidation. Normalize predicate-specific evidence and honor consumer applicability and independent ordinary evidence.
@@ -1884,9 +1884,9 @@ Status: **implemented and locally qualified in development**.
 
 The corrective scope adds exact local producer admission, independent configured candidate-family validation, and open bounds for physical competitors outside selection. The installed pair passed implementation qualification. P03 activation requires the corrected independent reader. The completed local-pair self-audit retained native exit 2 for mandatory incomplete coverage. The scope also includes the Vite 7.3.8 override and isolated hosted Kit 1.16.1 historical provisioning.
 
-See the [coordinated roadmap](https://github.com/dailephd/my-dev-kit/blob/main/docs/ECOSYSTEM_COORDINATED_ROADMAP.md) and [local implementation outcomes](CURRENT_STATE.md#v0112-development--lab-facts-03). LAB-WEBSEC-01, later assurance milestones, v0.19.0 binary/context and Python relative imports, and release-unallocated LAB-A11Y-01 retain their existing allocations.
+See the [coordinated roadmap](https://github.com/dailephd/my-dev-kit/blob/main/docs/ECOSYSTEM_COORDINATED_ROADMAP.md) and [implementation outcomes](CURRENT_STATE.md#v0112--lab-facts-03). LAB-WEBSEC-01, later assurance milestones, v0.19.0 binary/context and Python relative imports, and release-unallocated LAB-A11Y-01 retain their existing allocations.
 
-The development implementation also qualifies exact distribution and installed-runtime admission, the independently owned historical FACTS02 compatibility copy, bounded runtime-destination evidence for test rot, and authenticated non-text Android data-specimen applicability. The next packaging and binding steps are in the [coordinated workflow](WORKFLOWS.md#coordinated-facts03-corrective-verification).
+The implementation also qualifies exact distribution and installed-runtime admission, the independently owned historical FACTS02 compatibility copy, bounded runtime-destination evidence for test rot, and authenticated non-text Android data-specimen applicability. The [coordinated workflow](WORKFLOWS.md#coordinated-facts03-corrective-verification) describes verification.
 
 Release-unallocated FACTS03 follow-up remains bounded to the following evidence needs.
 

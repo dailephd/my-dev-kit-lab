@@ -1344,7 +1344,7 @@ Decision and execution order
 11. Release Kit 1.16.5 when its applicable gates qualify.
 12. Authenticate Kit 1.16.5 from the registry.
 13. Migrate Lab's exact producer dependency and lockfile, then requalify the final published-default candidate.
-14. Release Lab 0.11.2 after its applicable gates qualify.
+14. Complete the Lab 0.11.2 release process under its applicable gates.
 15. Perform post-release closeout separately.
 
 The activation condition is `CONSUMER_FIRST_REQUIRED` for affected readers that negotiate P03 and reject the corrected configured family. Published Lab 0.11.1 pins Kit 1.16.1 and does not negotiate P03. Qualify the actual prepared producer and supported consumer pair before activation and use those results to adjudicate publication order.

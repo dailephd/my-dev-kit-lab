@@ -2,7 +2,7 @@
 
 All notable changes to my-dev-kit-lab are documented here.
 
-## [Unreleased]
+## [0.11.2] - 2026-12-31
 
 - Authenticate the authorized Kit distribution separately from the qualified runtime and carry the admission through acquisition, independent validation and audit attribution.
 - Qualify the Lab-owned FACTS02 historical consumer copy for current compatibility verification while preserving the original receipt-bound route.
